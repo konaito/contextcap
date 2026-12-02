@@ -42,6 +42,8 @@ MAC_ROOT = Path.home() / "ContextCap"
 
 # 目覚ましで操作なしに前へ出るアプリ
 ALARM_PKGS = {"com.google.android.deskclock", "com.android.deskclock"}
+# 時計アプリの直後の行を外す範囲。自動停止は鳴ってから約 10 分（実データ 08:00:10 → 08:10:09 など）
+ALARM_RETURN_SEC = 15 * 60
 # OverlayPackages の修正前は通知やステータスバーが出ただけで記録されていた
 OVERLAY_PKGS = {"com.android.systemui"}
 
@@ -171,19 +173,23 @@ def load_android(srcs: list[Path]) -> Device:
     dev.first, dev.last = shot_ts[0], shot_ts[-1]
 
     seq = sorted((stem_to_ts(d, t), pkg) for (d, t), pkg in apps.items())
-    prev_alarm = False
+    alarm_at: float | None = None
     for t, pkg in seq:
         if pkg in ALARM_PKGS:
             dev.dropped["時計アプリ（目覚まし）"] += 1
             dev.dropped_list.append((t, "時計アプリ"))
-            prev_alarm = True
+            alarm_at = t
             continue
-        if prev_alarm:
-            # 鳴り終わり（約10分で自動停止）か、止めた操作で元の画面に戻った行。起きた合図にしない
-            dev.dropped["時計アプリの直後の戻り"] += 1
-            dev.dropped_list.append((t, f"時計の直後 {pkg}"))
-            prev_alarm = False
-            continue
+        if alarm_at is not None:
+            if t - alarm_at <= ALARM_RETURN_SEC:
+                # 鳴り終わり（約10分で自動停止）か、止めた操作で元の画面に戻った行。起きた合図にしない
+                dev.dropped["時計アプリの直後の戻り"] += 1
+                dev.dropped_list.append((t, f"時計の直後 {pkg}"))
+                alarm_at = None
+                continue
+            # 時計の後、何時間も経ってからの切り替えは起きた後の操作そのもの
+            dev.dropped["時計アプリの後だが15分を過ぎたので数えた行"] += 1
+            alarm_at = None
         if pkg in OVERLAY_PKGS:
             dev.dropped["systemui（修正前の記録）"] += 1
             continue
