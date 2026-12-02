@@ -33,6 +33,8 @@ final class CaptureManager {
     private var inFlight = false
     private let blackoutLog = BlackoutLog()
     private let gapLog: GapLog
+    /// 最後の入力からの秒数。撮影の tick に乗せて読む
+    private let inputLog: InputLog
     var onCapture: (() -> Void)?
 
     /// 直近の撮影が情報のない画面だったか（メニュー表示用）
@@ -42,6 +44,7 @@ final class CaptureManager {
         self.stats = stats
         self.indexer = indexer
         self.gapLog = GapLog(root: stats.rootDirectory)
+        self.inputLog = InputLog(root: stats.rootDirectory)
         gapLog.startObserving()
         gapLog.record(.appStart)
         // 適応撮影プロファイルは廃止した。残っていると次回起動で誤読するので消す
@@ -51,6 +54,7 @@ final class CaptureManager {
     /// 終了を残す。これが無いと、落ちた時と終了した時が区別できない
     func recordStop() {
         gapLog.record(.appStop)
+        if state == .running { inputLog.stop(reason: "app_stop") }
     }
 
     // MARK: - 制御
@@ -63,6 +67,7 @@ final class CaptureManager {
         }
         guard state != .running else { return }
         state = .running
+        inputLog.start()
         timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 await self?.tick()
@@ -75,6 +80,7 @@ final class CaptureManager {
     func pause() {
         timer?.invalidate()
         timer = nil
+        if state == .running { inputLog.stop(reason: "paused") }
         state = .paused
     }
 
@@ -89,7 +95,10 @@ final class CaptureManager {
     // MARK: - 撮影
 
     private func tick() async {
-        guard state == .running, !inFlight else { return }
+        guard state == .running else { return }
+        // 入力の秒数は撮影の成否と関係なく読める。前の撮影が終わっていなくても読む
+        inputLog.tick()
+        guard !inFlight else { return }
         inFlight = true
         defer { inFlight = false }
 

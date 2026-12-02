@@ -22,3 +22,8 @@ swiftc -O -parse-as-library "$SRC/OCRStore.swift" scripts/ocr-store-test.swift -
 BIN4=$(mktemp -d)/ocr-layout-test
 swiftc -O -parse-as-library "$SRC/OCRLayout.swift" scripts/ocr-layout-test.swift -o "$BIN4"
 "$BIN4"
+
+BIN5=$(mktemp -d)/input-log-test
+swiftc -O -parse-as-library "$SRC/InputLog.swift" "$SRC/CaptureFile.swift" "$SRC/BlackoutLog.swift" \
+  "$SRC/FrameBlackness.swift" scripts/input-log-test.swift -o "$BIN5"
+"$BIN5"
