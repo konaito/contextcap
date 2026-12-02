@@ -45,6 +45,8 @@ class CaptureService : AccessibilityService() {
     private lateinit var stats: StatsStore
     private lateinit var appLog: ForegroundAppLog
     private val blackoutLog = BlackoutLog()
+    /// 段1の計測用。段2で置き換える
+    private var probe: TouchProbe? = null
 
     /// 直近の撮影が情報のない画面だったか。画面表示のために SharedPreferences へ写す
     private var lastUninformative: Boolean? = null
@@ -84,10 +86,12 @@ class CaptureService : AccessibilityService() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_ON -> {
                     Log.d(TAG, "screen on")
+                    probe?.mark("screenOn")
                     if (!isPaused()) start()
                 }
                 Intent.ACTION_SCREEN_OFF -> {
                     Log.d(TAG, "screen off")
+                    probe?.mark("screenOff")
                     stop()
                 }
                 ACTION_SETTINGS_CHANGED -> {
@@ -137,6 +141,8 @@ class CaptureService : AccessibilityService() {
         }.getOrNull() ?: emptySet()
 
         appLog = ForegroundAppLog(this)
+        serviceInfo = serviceInfo.apply { eventTypes = TouchProbe.EVENT_TYPES }
+        probe = TouchProbe(this, root).apply { start() }
         updateRemote()
         // サービスが止まっていた間の撮影を拾い直す。backlog キューに入るので新規撮影を待たせない
         ocr.reconcile()
@@ -181,12 +187,14 @@ class CaptureService : AccessibilityService() {
         retentionWorker.shutdown()
         if (::ocr.isInitialized) ocr.shutdown()
         remote?.shutdown()
+        probe?.stop()
         super.onDestroy()
     }
 
     /// 購読しているのは typeWindowStateChanged だけ。前面アプリの把握に使う。
     /// 画面の中身は読まない（canRetrieveWindowContent を付けていないので読めない）。
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event != null) probe?.onEvent(event)
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val packageName = event.packageName?.toString() ?: return
         // 通知シェード・キーボードなどのオーバーレイでは上書きしない。
