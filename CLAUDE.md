@@ -9,7 +9,7 @@ macOSアプリ、AndroidアプリとAndroidのsub、`ocr.sqlite`、端末内の`
 ## Stakeholders
 
 - 本人は、開発者であり、最初の利用者です。依頼は本人とその会話から来ます
-- 配布版の利用者も関係者です。LP（contextcap.fybe.jp）とリポジトリは公開しています。`android/sub`は本人の端末専用で、配布しません
+- LP（https://konaito.github.io/contextcap/）とリポジトリは公開していますが、配布版を使っている人は本人の知る限りいません。`android/sub`は本人の端末専用で、配布しません
 - 記録の抜けの少なさと、プライバシーや電池がぶつかったときは、本人が決めます
 - あなたは依頼を受けて動きます。このリポジトリには、自分から動くcronやGitHub Actionsはありません
 
@@ -18,6 +18,7 @@ macOSアプリ、AndroidアプリとAndroidのsub、`ocr.sqlite`、端末内の`
 - 記録の実体はリポジトリの外にあり、PIIを含みます。Macは`~/ContextCap/`と`~/ContextCap-analysis/ocr.sqlite`、Androidは端末内の`Android/data/app.imichat.contextcap/files/ContextCap/`です
 - 持ち場は、撮影、OCR、保存と、記録の読み口（`scripts/contextcap-mcp.py`、`scripts/`の解析スクリプト、Androidの`RemoteServer`）までです
 - 持ち場の外は、記録を読む側です。横断検索の索引は`~/Documents/context-search`（ctxs）に渡します。`contextcap`スキルは`~/.agents/skills/contextcap`にあります
+- LPは`lp/site`が正本で、`main`に入るとGitHub Pagesに出ます
 
 ## Authority
 
@@ -37,8 +38,6 @@ macOSアプリ、AndroidアプリとAndroidのsub、`ocr.sqlite`、端末内の`
 
 ## Unknowns
 
-- 配布版の利用者が実際にいるか、どこから要望が来るか。本人に聞きます
-- LP（contextcap.fybe.jp）の正本をどこに置き、どの経路で出すか。本人に聞きます
 - Android版のML KitがGoogleに送る通信の中身。測る手段がまだありません
 
 # CLAUDE.md
