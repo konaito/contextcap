@@ -11,7 +11,7 @@ macOSアプリ、AndroidアプリとAndroidのsub、`ocr.sqlite`、端末内の`
 - 本人は、開発者であり、最初の利用者です。依頼は本人とその会話から来ます
 - LP（https://konaito.github.io/contextcap/）とリポジトリは公開していますが、配布版を使っている人は本人の知る限りいません。`android/sub`は本人の端末専用で、配布しません
 - 記録の抜けの少なさと、プライバシーや電池がぶつかったときは、本人が決めます
-- あなたは依頼を受けて動きます。このリポジトリには、自分から動くcronやGitHub Actionsはありません
+- あなたは依頼を受けて動きます。このリポジトリのGitHub Actionsは、LPをGitHub Pagesに出す`pages.yml`だけで、定期実行はありません
 
 ## Scope
 
@@ -50,7 +50,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 親ディレクトリ経由で他のプロジェクトの `AGENTS.md` / `CLAUDE.md` が読み込まれることがあるが、
 **あちらの規約（`develop` 向け PR、issue assign 排他ロック、`pr-size-check`、Vercel / Prisma / Supabase の手順）はここには一切適用されない。**
 
-ここは `main` 単独。CI もリリースワークフローもない。検証はローカルで完結させる。
+ここは `main` 単独。CI もリリースワークフローもない（GitHub Actions は LP を Pages に出す `pages.yml` だけ）。検証はローカルで完結させる。
 
 ## コマンド
 
