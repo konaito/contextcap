@@ -58,6 +58,14 @@ class CaptureService : AccessibilityService() {
     @Volatile
     private var imePackages: Set<String> = emptySet()
     private var running = false
+    /// onDestroy を過ぎたか。worker に積んだ初期化や撮影の callback は shutdown 後も走り切り、
+    /// そこから handler.post された処理が死んだインスタンスで start() や sweepNow() を呼ぶ。
+    /// takeScreenshot は接続が無いと終了済みの worker に失敗を投げ、メインスレッドで
+    /// RejectedExecutionException になってプロセスごと落ちる。落ちたサービスは
+    /// システムが「Crashed services」に入れて付け直さないので、撮影が止まったままになる。
+    /// UiAutomation（`uiautomator dump` など）が登録されるたびに onDestroy が来るので起きる
+    @Volatile
+    private var destroyed = false
     /// 最後に撮影サイクルが完了した時刻。watchdog が tick の停止を検出するのに使う
     private var lastCycleAt = 0L
     /// sweep が retentionWorker に積まれているか実行中か。**多重に積まない。**
@@ -72,6 +80,7 @@ class CaptureService : AccessibilityService() {
     /// 容量超過の sweep はここを待たず撮影直後に起動する
     private val retentionRunnable = object : Runnable {
         override fun run() {
+            if (destroyed) return
             restartIfStalled()
             if (System.currentTimeMillis() - lastSweepAt >= SWEEP_INTERVAL_MS) sweepNow()
             handler.postDelayed(this, RETENTION_INTERVAL_MS)
@@ -143,6 +152,10 @@ class CaptureService : AccessibilityService() {
         worker.execute {
             stats = StatsStore(root)
             handler.post {
+                if (destroyed) {
+                    Log.i(TAG, "destroyed before start. skip")
+                    return@post
+                }
                 start()
                 handler.postDelayed(retentionRunnable, RETENTION_INTERVAL_MS)
             }
@@ -174,9 +187,11 @@ class CaptureService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        destroyed = true
         runCatching { unregisterReceiver(systemReceiver) }
         stop()
-        handler.removeCallbacks(retentionRunnable)
+        // worker から後で post される分は消せないので、destroyed の確認と両方要る
+        handler.removeCallbacksAndMessages(null)
         worker.shutdown()
         retentionWorker.shutdown()
         if (::ocr.isInitialized) ocr.shutdown()
@@ -215,7 +230,7 @@ class CaptureService : AccessibilityService() {
             .getStringSet(KEY_EXCLUDED_PACKAGES, emptySet()) ?: emptySet()
 
     private fun start() {
-        if (running || isPaused()) return
+        if (destroyed || running || isPaused()) return
         running = true
         handler.post(tickRunnable) // 有効化直後にも 1 枚撮る
     }
@@ -249,7 +264,7 @@ class CaptureService : AccessibilityService() {
     // MARK: - 撮影
 
     private fun captureOnce() {
-        if (!running) return
+        if (!running || destroyed) return
         // 除外指定されたアプリは撮らない。apps.jsonl にも残さない（履歴だけ残ると除外の意味がない）
         val front = foregroundPackage
         if (front != null && front in excludedPackages()) {
@@ -389,6 +404,7 @@ class CaptureService : AccessibilityService() {
     /// 保持期間を過ぎた・容量を超えた「OCR 済み」画像を消す。再圧縮はしない。
     /// 実行中か積まれている間は何もしない（呼び出し元は撮影直後と見回りの 2 か所）
     private fun sweepNow() {
+        if (destroyed) return
         if (!sweeping.compareAndSet(false, true)) return
         retentionWorker.execute {
             try {
