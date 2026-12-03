@@ -11,6 +11,7 @@ import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import java.io.File
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /// 撮影した画像を OCR してテキストを確定させる。**OCR は充電中にだけ回す。**
 ///
@@ -133,30 +134,36 @@ class OcrIndexer(
             if (!charging || draining || (fresh.isEmpty() && backlog.isEmpty())) return
             draining = true
         }
-        worker.execute {
-            while (true) {
-                val file = synchronized(lock) {
-                    // fresh を必ず先に見る。撮影中はここだけが回り、backlog は撮影の合間
-                    // （10 秒に 1 枚なので大半は暇）に少しずつ進む。
-                    // 電源が抜かれたら残りは積んだまま止める
-                    when {
-                        !charging -> null
-                        fresh.isNotEmpty() -> fresh.pollFirst()
-                        backlog.isNotEmpty() -> backlog.pollFirst()
-                        else -> null
-                    }?.also { queued.remove(it.absolutePath) }
-                        ?: run {
-                            draining = false
-                            null
-                        }
-                } ?: return@execute
-                wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
-                try {
-                    process(file)
-                } finally {
-                    if (wakeLock?.isHeld == true) wakeLock.release()
+        // shutdown 後に呼ばれたら積まない。reconcile の走査中に onDestroy が来ると、
+        // 走り切った reconcile がここに来る。ocr の worker 上で投げると未捕捉でプロセスごと落ちる
+        try {
+            worker.execute {
+                while (true) {
+                    val file = synchronized(lock) {
+                        // fresh を必ず先に見る。撮影中はここだけが回り、backlog は撮影の合間
+                        // （10 秒に 1 枚なので大半は暇）に少しずつ進む。
+                        // 電源が抜かれたら残りは積んだまま止める
+                        when {
+                            !charging -> null
+                            fresh.isNotEmpty() -> fresh.pollFirst()
+                            backlog.isNotEmpty() -> backlog.pollFirst()
+                            else -> null
+                        }?.also { queued.remove(it.absolutePath) }
+                            ?: run {
+                                draining = false
+                                null
+                            }
+                    } ?: return@execute
+                    wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
+                    try {
+                        process(file)
+                    } finally {
+                        if (wakeLock?.isHeld == true) wakeLock.release()
+                    }
                 }
             }
+        } catch (e: RejectedExecutionException) {
+            synchronized(lock) { draining = false }
         }
     }
 

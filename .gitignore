@@ -12,6 +12,10 @@ macos/build/
 /snapshot/
 /snapshots/
 
-# Claude Code のワークツリー（リポジトリ丸ごとのコピーが入る）
-.claude/
+# Claude Code のワークツリー（リポジトリ丸ごとのコピーが入る）。検証の台本（.claude/skills/）だけ追跡する
+.claude/*
+!.claude/skills/
+
+# 検証の証拠（logcat・exit-info など）。端末の状態を含むので入れない
+/artifacts/
 __pycache__/
