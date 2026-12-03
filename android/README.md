@@ -575,6 +575,13 @@ Android 17 の実機では、有効になっていても自分自身が返って
 - 撮影ループは callback 駆動なので、`takeScreenshot` が callback を呼ばずに終わると
   二度と再開しない。`STALL_THRESHOLD_MS`（60 秒）を超えて沈黙したら tick を叩き直す
   watchdog を 5 分ごとに回している（保持期間の sweep は 1 時間ごと）
+- **onDestroy の後に走る処理は `destroyed` を見て捨てる。** UiAutomation（`uiautomator dump`、
+  UI テスト）が登録されるたびにサービスは外され（onDestroy）、同じプロセスで付け直される。
+  `onServiceConnected` の `StatsStore` 走査（実機で約 3.4 秒）の間に外されると、走り切った初期化が
+  死んだインスタンスで `start()` を呼び、`takeScreenshot` が終了済みの worker に失敗を投げて
+  `RejectedExecutionException` で落ちていた。落ちたサービスはシステムが `Crashed services` に入れて
+  付け直さないので、上書きインストールか有効化し直すまで撮影が止まる（2026-12-03 に実機で再現、
+  dump を 5 回続けて打つと 4 回目で落ちた）。確かめ方は `.claude/skills/verify-contextcap-android`
 - **OCR と削除は撮影用 worker と別スレッドで回す。** 同じ single thread executor に乗せると、
   処理中に撮影の callback が詰まって tick が止まる。ただし OCR 自体は**並列にしない** —
   1080x2400 の ARGB_8888 は約 10MB あり、並列化するとそのままメモリを食う
