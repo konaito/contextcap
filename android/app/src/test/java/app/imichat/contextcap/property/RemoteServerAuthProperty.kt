@@ -107,7 +107,9 @@ class RemoteServerAuthProperty {
             // 制御文字を含む任意の ASCII。改行は要求の形そのものを変えるので空白にしておく
             Wrong.PRINTABLE -> a.printable.map { if (it == '\r' || it == '\n') ' ' else it }.joinToString("")
         }
-        return if (candidate.trim() == key) candidate + "x" else candidate
+        // ヘッダは前後の空白を落として比べ、クエリは & で区切って読むので、どちらで読んでも合鍵にならないようにする
+        val readsAsKey = candidate.trim() == key || candidate.substringBefore('&') == key
+        return if (readsAsKey) "x$candidate" else candidate
     }
 
     private inline fun withServer(key: String, noinline isLocalPeer: ((InetAddress) -> Boolean)?, block: (Int) -> Unit) {

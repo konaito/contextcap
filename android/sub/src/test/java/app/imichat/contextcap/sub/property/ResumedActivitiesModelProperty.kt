@@ -25,8 +25,10 @@ import kotlin.test.assertEquals
  * - 1 つのインスタンスは RESUMED → PAUSED → STOPPED の順。PAUSED から RESUMED に戻ることはある
  * - PAUSED から STOPPED までは 10 秒以内（`PAUSE_STOP_WINDOW_MS`）
  * - 時刻は全体で狭義単調増加（同じ時刻・同じ内容のイベントは ResumedActivities が 1 回しか適用しない）
- * - PAUSED を経ない STOPPED は作らない。実機には 10 日で 73 件あり、同じクラスの入れ替わりと重なると
- *   ResumedActivities は一時的にずれうる（設計上受け入れた見落とし。報告に書いた）
+ * - PAUSED を経ない STOPPED は作らない。実機には 10 日で 73 件ある。2026-12-05 にこのモデルへ足して流すと、
+ *   今のコードでも落ちた。ランチャーの途中のスワイプで STOPPED の来ない PAUSED が残り、10 秒以内に同じクラスの
+ *   別インスタンスが PAUSED を経ずに STOPPED になると、その STOPPED が残った PAUSED の後始末とみなされ、
+ *   RESUMED が 1 つ残ったままになる（モデル上の話で、実機で起きるかは確かめていない）
  *
  * 問い合わせは ForegroundApp.poll と同じく、前回の終わりから `DEFAULT_OVERLAP_MS` 重ねて読み、
  * 読むたびに prune する。重なりで同じイベントが 2 回届いても結果が変わらないことも同時に見ている。

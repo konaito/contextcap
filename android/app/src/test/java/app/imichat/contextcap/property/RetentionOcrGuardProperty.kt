@@ -55,7 +55,9 @@ class RetentionOcrGuardProperty {
                     val sb = StringBuilder()
                     lines.forEachIndexed { i, l ->
                         sb.append(l)
-                        // 途中で切れた行の後ろに続きの行が改行なしで付く形は試さない（報告に書いた別の不具合）。
+                        // 途中で切れた行の後ろに続きの行が改行なしで付く形は試さない。数値の途中で切れた行に
+                        // 次の行が続くと、parseLine は前の行の t と次の行の status を組み合わせて 1 行として読む
+                        // （2026-12-05 に戻り値で確かめた。Retention で実際に消えるところまでは見ていない）。
                         // 切れた行が最後の行なら、改行なしで終わる（書き込み中に落ちた形）
                         val isLast = i == lines.lastIndex
                         if (!(isLast && lastWithoutNewline && rows[i].second == Row.TRUNCATED)) sb.append('\n')

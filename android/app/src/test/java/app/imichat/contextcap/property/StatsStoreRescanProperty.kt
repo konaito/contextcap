@@ -22,7 +22,9 @@ class StatsStoreRescanProperty {
 
     /// 名前の形。形式に合わない名前は、日付として解釈できないもの（`captureDateOf` が null）だけにする。
     /// 正規表現には合うが日付として無効な名前（2026-13-01/250000_000.jpg など）は外した。
-    /// 447d825 の後はそれが最古・最新になると firstDate / lastDate がずれる（報告に書いた）
+    /// 447d825 の後は、それが文字列順で最新になると lastDate が null になる（直す前は更新時刻で埋まる）。
+    /// 2026-12-05 に 2026-10-01/120000_000.jpg と 2026-13-01/250000_000.jpg の 2 枚で確かめた。
+    /// 撮影が作る名前は必ず有効な日時なので、製品は直していない
     private enum class Name { PLAIN, G1, G2, G3, UPPER_EXT, ODD_STEM, ODD_DAY, AT_ROOT, NOT_JPG }
 
     private data class Spec(val kind: Name, val offset: Int, val size: Int, val mtime: Long)
