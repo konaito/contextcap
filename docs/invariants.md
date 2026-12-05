@@ -108,7 +108,7 @@ F3 は、両方とも `2026-1-5/120000_000.jpg` を受け付ける（`2026-01-05
 | D3 | 範囲は first ≤ last で、同じ行の範囲は重ならない | `internText` の「最新の範囲 1 つだけを延ばす」 | 試験 150 回。実データ 15,189,749 範囲 | 成立 |
 | D4 | `lines.text` と `texts.line_ids` に重複が無い。`texts.id` は 1 から隙間なく連番。行は改行を含まない | `internLine`・`internText` の引き当て、D1 の帰納 | 試験 150 回。実データ（lines 5,323,190、texts 584,997） | 成立。契約の外で反例（NUL） |
 | D5 | `shots.text` は書いた本文を返す。`text_id` が NULL ⇔ 本文が空。ok なら text_id あり、ok 以外は NULL、empty は lines = 0 | `shots` ビュー、`TextArchive` | 試験 150 回。実データ 823,988 行 | 成立 |
-| D6 | 3 文字以上の語の検索は、行を大文字小文字を無視して部分一致で探した結果と同じ | 検索全般（「旧形式と同じ結果」の約束） | 試験 150 回 × 7 語。実データ: 実在の行から切り出した 40 語 × 全行 | 成立。2 文字以下とは大文字小文字の扱いが違う [#39](https://github.com/konaito/contextcap/issues/39) |
+| D6 | 3 文字以上の語の検索は、行を大文字小文字を無視して部分一致で探した結果と同じ | 検索全般（「旧形式と同じ結果」の約束） | 試験 150 回 × 7 語。実データ: 実在の行から切り出した 40 語 × 全行 | 成立。2 文字以下とは大文字小文字の扱いが違う [#39](https://github.com/konaito/contextcap/issues/39)。直した（[#49](https://github.com/konaito/contextcap/pull/49)、ASCII だけ） |
 | D7 | `lines.key`・`texts.key` は本文の SHA-256 の先頭 8 バイトを big-endian の符号付き整数にした値（Swift と `ocr-compact.py` で同じ） | 辞書の引き当て、移行 | 証明（畳み込み = 8 バイトの連結）。実データ: lines 全行、texts 2 万件を無作為抽出 | 成立 |
 | D8 | 参照が切れていない（frames → texts、texts の各要素 → lines、line_runs → lines と texts の id の範囲、lines_fts の文書数 = lines） | `shots` ビュー、検索 | 実データ（要素 70,761,145 個） | 成立 |
 | D9 | `frames.lines` = 本文の空でない行の数（空行はまとまりの区切り） | 行数の集計 | 試験（Y2）。実データ: ok の 787,493 行 | 成立 |
@@ -125,8 +125,11 @@ D4 の反例は `InvariantOCRStoreTests.nulInLineBreaksDictionaryUniqueness`。
 その後に `a` を書くと key が違うので別の行になり、`lines` に同じ text の行が 2 つできる。本文も往復しない。
 Vision の出力に NUL は出ないので、撮影の経路では起きない。
 
-D6 の補足は `shortAndLongQueriesFoldCaseDifferently`。3 文字以上は FTS5 の trigram（大文字小文字を区別しない）、
-2 文字以下は `instr`（区別する）で引く。`ABC` だけの画面は `abc` では当たり、`ab` では当たらない。
+D6 の補足（[#39](https://github.com/konaito/contextcap/issues/39)）。3 文字以上は FTS5 の trigram（大文字小文字を区別しない）、
+2 文字以下は `instr`（区別する）で引いていた。`ABC` だけの画面は `abc` では当たり、`ab` では当たらなかった。
+[#49](https://github.com/konaito/contextcap/pull/49) で 2 文字以下を `LIKE` の走査に変え、ASCII の大文字小文字を区別しない方にそろえた
+（`shortAndLongQueriesFoldAsciiCaseAlike`、`scripts/invariants/test_mcp_search_case.py`）。
+`LIKE` は ASCII しか畳まないので、Ä、ギリシャ文字、全角の英字の大文字小文字は 2 文字以下でだけ区別が残る（`shortQueriesStillDistinguishNonAsciiCase`）。
 
 ## R Retention
 
@@ -195,8 +198,8 @@ Swift は `width: 1 << 32, height: 1 << 32` の掛け算でトラップしてプ
 |---|---|---|---|---|---|
 | L1 | `BlackoutLog`（両方） | 1 日のファイルの中で start と end が交互 | 黒い区間を復元する解析 | 試験（Kotlin 500 回、Swift 300 回）。実データ: Mac 84 日 395 行、Android の回収分 63 日 14,867 行 | 反例 [#38](https://github.com/konaito/contextcap/issues/38)。1 つのプロセスの中では成立 |
 | L3 | `AppUsageIndex.packageAt` | その時刻以前で最も新しい記録のパッケージ。同じ時刻は後に書いた方 | アプリ別の集計・一括削除・撮影除外 | 試験 3,000 回 | 成立 |
-| L4 | `GapLog` | 1 つのプロセスの中で、異常状態とそれを解く状態が交互（日をまたいだ書き直しを除く） | 離席とスリープを分ける解析 | 試験 300 回。実データ: 108 日 6,644 行 | 反例 [#41](https://github.com/konaito/contextcap/issues/41)（実データ、原因未確認） |
-| L5 | `GapLog` の文書 | 日ごとのファイルだけ見れば区間が復元できる | 同上 | 試験（下の入力）。実データ | 反例 [#37](https://github.com/konaito/contextcap/issues/37) |
+| L4 | `GapLog` | 1 つのプロセスの中で、異常状態とそれを解く状態が交互（日をまたいだ書き直しを除く） | 離席とスリープを分ける解析 | 試験 300 回。実データ: 108 日 6,644 行 | 反例 [#41](https://github.com/konaito/contextcap/issues/41)（実データ、原因未確認）。直した（[#49](https://github.com/konaito/contextcap/pull/49)） |
+| L5 | `GapLog` の文書 | 日ごとのファイルだけ見れば区間が復元できる | 同上 | 試験（下の入力）。実データ | 反例 [#37](https://github.com/konaito/contextcap/issues/37)。直した（[#49](https://github.com/konaito/contextcap/pull/49)、何も書かない日のファイルは作らない） |
 | L6 | `apps.jsonl`（Android） | 追記の順に `t` が増える | なし（AppUsageIndex は並べ直す） | 実データ: 64 日 24,693 行 | 成立 |
 
 L1 は、Android の実データに start が 2 行続く所が 20 か所ある（`check-data.py files` の L1 の行）。end が 2 行続く所は無い。
@@ -207,11 +210,17 @@ L1 は、Android の実データに start が 2 行続く所が 20 か所ある�
 L4 は、実データに 1 か所、screens_off が screens_on の無いまま 2 回続く所がある（`check-data.py files` の L4 の行）。間に app_start は無い。
 `GapLog.record` は状態を先に進めてから書き、書き込みの失敗を見ない（`BlackoutLog` は成功したときだけ状態を進める）。
 screens_on の書き込みが失敗すればこの形になるが、確かめていない。
+[#49](https://github.com/konaito/contextcap/pull/49) で、書けたときだけ状態を進める形にした（`gapStateDoesNotAdvanceWhenWriteFails`、
+書き込みの失敗を差し込む `gapDayFilesAreSelfContainedEvenWhenWritesFail`）。実データの 1 か所は直す前のアプリが書いた分なので残る。
 
-L5 の反例は `gapDayFileIsNotSelfContained`。画面ロックのまま日をまたぎ、翌日最初の書き込みが解錠だと、
-翌日のファイルは locked の無い unlocked で始まる。同時に続いていた capture_failed は、0 時ではなく解錠の時刻に
-"carried over" として書かれる。実データでは、日のファイルの中に始まりの無い解く行が 54 行、
+L5 の反例は、画面ロックのまま日をまたぎ、翌日最初の書き込みが解錠だと、
+翌日のファイルは locked の無い unlocked で始まること。同時に続いていた capture_failed は、0 時ではなく解錠の時刻に
+"carried over" として書かれた。実データでは、日のファイルの中に始まりの無い解く行が 54 行、
 0 時 5 分より後に書かれた "carried over" が 93 行あった。
+[#49](https://github.com/konaito/contextcap/pull/49) で、日付が変わったら続いている異常状態をその日の 0 時の時刻で先頭に書く形にした
+（`gapDayFileStartsWithCarriedStatesAtMidnight`、`gapDayFilesAreSelfContainedEvenWhenWritesFail`）。
+何も書かない日（丸 1 日スリープした日など）のファイルは作らず、書き直しは次に書く日の 0 時に付く（`gapSkippedDayHasNoFile`）。
+空の日にもファイルを作るかは決めていない。実データの 54 行と 93 行は直す前のアプリが書いた分なので残る。
 
 ## Y OCRLayout（macOS）
 
