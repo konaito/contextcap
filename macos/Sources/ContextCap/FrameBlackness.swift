@@ -25,7 +25,10 @@ enum FrameBlackness {
 
     /// ARGB のピクセル列に対する判定。Android 版と同じ純ロジック
     static func isUninformative(pixels: [UInt32], width: Int, height: Int) -> Bool {
-        guard width > 0, height > 0, pixels.count >= width * height else { return false }
+        // 掛け算は桁あふれを見て行う。そのまま掛けると 1 << 32 同士でトラップしてプロセスが落ちた
+        // （#42。Android は Long で掛ける。呼び出し側は 160px 以下に縮めるので撮影の経路では起きない）
+        let (area, overflow) = width.multipliedReportingOverflow(by: height)
+        guard width > 0, height > 0, !overflow, pixels.count >= area else { return false }
 
         var cells = 0
         var blackCells = 0
