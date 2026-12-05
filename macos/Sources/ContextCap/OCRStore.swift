@@ -30,12 +30,12 @@ struct OCRRow {
 ///
 /// 検索は旧形式と同じ結果を返す。改行を含まない語は 1 行の中でしか当たらないので、
 /// 行ごとに索引を張っても取りこぼしは出ない（10 語と全 486,622 枚の復元で一致を確かめた）。
-/// 移行は `scripts/ocr-compact.py`。**アプリは旧形式の DB には書かない**（書かずに待つ。
+/// 移行に使った `scripts/ocr-compact.py` は削除した（git 履歴の 32f8101 にある）。**アプリは旧形式の DB には書かない**（書かずに待つ。
 /// 撮影は続き、Retention は未 OCR の画像を消さないので、移行後に backlog として読む）。
 final class OCRStore {
     static let schemaVersion: Int32 = 2
 
-    /// `scripts/ocr-compact.py` はこの文字列を読んで同じ DDL を流す。**1 か所だけで持つ。**
+    /// DDL はここ 1 か所だけで持つ。
     static let schema = """
     CREATE TABLE IF NOT EXISTS frames (
       day TEXT NOT NULL, base TEXT NOT NULL, gen INTEGER NOT NULL,
@@ -91,7 +91,7 @@ final class OCRStore {
     """
 
     /// 辞書の引き当てに使う。SHA-256 の先頭 8 バイトを big-endian の符号付き整数にする
-    /// （`ocr-compact.py` と同じ）。64bit なので衝突はありうる。引くときは必ず本文も比べる
+    /// （旧形式からの移行に使った `ocr-compact.py` と同じ）。64bit なので衝突はありうる。引くときは必ず本文も比べる
     static func key(_ text: String) -> Int64 {
         let digest = SHA256.hash(data: Data(text.utf8))
         return digest.prefix(8).reduce(Int64(0)) { ($0 << 8) | Int64($1) }
@@ -117,7 +117,7 @@ final class OCRStore {
         let version = scalarInt("PRAGMA user_version;") ?? 0
         if version == 0 {
             guard scalarInt("SELECT count(*) FROM sqlite_master WHERE name = 'shots';") == 0 else {
-                NSLog("OCR: ocr.sqlite が旧形式。scripts/ocr-compact.py で移行するまで書き込まない")
+                NSLog("OCR: ocr.sqlite が旧形式。移行するまで書き込まない")
                 return nil
             }
             guard exec(Self.schema), exec("PRAGMA user_version = \(Self.schemaVersion);") else { return nil }

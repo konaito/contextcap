@@ -165,7 +165,7 @@ DB は `scripts/ocr-extract.swift` と同じ `~/ContextCap-analysis/ocr.sqlite`�
   imichat2b#316 からの写しで、閾値は原本のまま動かさない。原本との違いは `separates(left:right:)` の 1 か所だけ。
   `split` 側の条件を緩めると単語の途中で割れる（432 枚で 4 行）。変えたら `scripts/ocr-layout-eval.swift` で
   変更前後を比べ、割れた行を画像で全部見る
-- **アプリは旧形式（`user_version` 0 で `shots` テーブルがある）には書かない。** 移行は `scripts/ocr-compact.py`
+- **アプリは旧形式（`user_version` 0 で `shots` テーブルがある）には書かない。** 移行に使った `scripts/ocr-compact.py` は削除した（git 履歴の 32f8101 にある）
 - 本文の連番が `line_runs` の前提。1 枚の書き込み（辞書・本文・範囲・frames）は 1 トランザクションで行う
 
 **スリープ復帰後に Vision がプロセス内で壊れ、再起動まで全件 failed になることがある**（4 日で 16,698 件）。
