@@ -41,7 +41,7 @@ cd macos && swift test --filter Invariant                               # Swift�
 uv run --script scripts/invariants/proofs.py                            # z3
 uv run --with pytest --with hypothesis --with "mcp>=2.3,<3" pytest -q scripts/invariants/test_mcp_readonly.py
 scripts/invariants/check-data.py files    # 実データの jsonl と画像の名前。読むだけ。数秒
-scripts/invariants/check-data.py db       # ocr.sqlite。読むだけ。約 10 分
+scripts/invariants/check-data.py db       # ocr.sqlite を一時ディレクトリに写して数える。元の DB は写すときに読むだけ
 ```
 
 `check-data.py` は件数と日付だけを出し、OCR の本文は出さない。実データの反例は、この出力の該当行で再現できる。
@@ -103,8 +103,8 @@ F3 は、両方とも `2026-1-5/120000_000.jpg` を受け付ける（`2026-01-05
 
 | ID | 条件 | 依存しているコード | 確かめ方 | 結果 |
 |---|---|---|---|---|
-| D1 | 範囲 `line_runs(l, a, b)` の中のどの本文 `t`（a ≤ t ≤ b）も、行 `l` を含む | `matchingTextIDs(Short)`、`contextcap-mcp.py` の `BETWEEN` | 試験 150 回（本文の列を insert）。実データ: 全本文 | 成立 |
-| D2 | 本文のどの行も、ちょうど 1 つの範囲に入る | 同上（取りこぼしが無いこと） | 試験 150 回。実データ: 全本文。Σ(範囲の長さ) = Σ(本文ごとの相異なる行数) = 60,631,059 も一致 | 成立 |
+| D1 | 範囲 `line_runs(l, a, b)` の中のどの本文 `t`（a ≤ t ≤ b）も、行 `l` を含む | `matchingTextIDs(Short)`、`contextcap-mcp.py` の `BETWEEN` | 試験 150 回（本文の列を insert）。実データ: 範囲 2 万件を無作為抽出（中の本文 84,122 件）。全本文の検査は実行中 | 成立 |
+| D2 | 本文のどの行も、ちょうど 1 つの範囲に入る | 同上（取りこぼしが無いこと） | 試験 150 回。実データ: 全本文の検査は実行中。Σ(範囲の長さ) = Σ(本文ごとの相異なる行数) = 60,631,059 も一致 | 成立 |
 | D3 | 範囲は first ≤ last で、同じ行の範囲は重ならない | `internText` の「最新の範囲 1 つだけを延ばす」 | 試験 150 回。実データ 15,189,749 範囲 | 成立 |
 | D4 | `lines.text` と `texts.line_ids` に重複が無い。`texts.id` は 1 から隙間なく連番。行は改行を含まない | `internLine`・`internText` の引き当て、D1 の帰納 | 試験 150 回。実データ（lines 5,323,190、texts 584,997） | 成立。契約の外で反例（NUL） |
 | D5 | `shots.text` は書いた本文を返す。`text_id` が NULL ⇔ 本文が空。ok なら text_id あり、ok 以外は NULL、empty は lines = 0 | `shots` ビュー、`TextArchive` | 試験 150 回。実データ 823,988 行 | 成立 |

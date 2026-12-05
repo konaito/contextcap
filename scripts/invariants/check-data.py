@@ -9,8 +9,10 @@
     scripts/invariants/check-data.py db         # ocr.sqlite だけ
     scripts/invariants/check-data.py files      # ~/ContextCap と Android の回収分だけ
 
-- ocr.sqlite は `mode=ro` と `query_only` で開き、1 つの読み取りトランザクションの中で全部を数える。
-  アプリが WAL で書き続けているので、表をまたぐ検査を別々に流すと途中の書き込みで偽の反例が出る
+- ocr.sqlite は `mode=ro` で開き、SQLite の backup API で一時ディレクトリに写してから、写しの方を数える。
+  アプリが WAL で書き続けているので、表をまたぐ検査には 1 つの版が要る。元の DB で長い読み取りトランザクションを
+  持ち続けると、アプリの書き込みのチェックポイントが進まず WAL が膨らむ（2026-12-05 に 45 分で 2.7MB → 238MB）。
+  写しは記録の中身を含むので、終わったら消す（途中で止めた場合は `$TMPDIR/contextcap-inv-*` を消す）
 - FTS5 の `integrity-check` は INSERT なので使わない
 - 各検査は「名前 / 調べた件数 / 破れた件数」を出す。破れた件数が 0 でなければ例の id を最大 5 件出す
 
@@ -19,6 +21,9 @@ docs/invariants.md の各節の「実データ」の列は、この出力から�
 
 import datetime as dt
 import hashlib
+import heapq
+import shutil
+import tempfile
 import json
 import os
 import random
@@ -61,9 +66,28 @@ def key(text: str) -> int:
 
 
 def check_db() -> None:
-    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=30, isolation_level=None)
+    tmp = Path(tempfile.mkdtemp(prefix="contextcap-inv-"))
+    try:
+        snap = tmp / "ocr.sqlite"
+        src = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=30)
+        dst = sqlite3.connect(snap)
+        t0 = dt.datetime.now()
+        src.backup(dst)
+        src.close()
+        # 写しにだけ索引を足す（D1・D2 で範囲を first_text 順に流すため）
+        dst.execute("CREATE INDEX inv_runs_first ON line_runs(first_text)")
+        dst.commit()
+        dst.close()
+        print(f"写し: {(dt.datetime.now() - t0).seconds} 秒", flush=True)
+        check_snapshot(snap)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def check_snapshot(path: Path) -> None:
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None)
     con.execute("PRAGMA query_only = 1")
-    con.execute("BEGIN")  # ここから COMMIT まで同じ版を読む
+    con.execute("BEGIN")
     q = lambda sql, *a: con.execute(sql, a).fetchall()
     one = lambda sql, *a: con.execute(sql, a).fetchone()[0]
 
@@ -99,25 +123,31 @@ def check_db() -> None:
     # D1・D2 を全数で確かめる。本文を id 順に、範囲を first_text 順に 1 回ずつ流し、
     # 本文 t の時点で「t を含む範囲を持つ行の集合」が「t の相異なる行の集合」と等しいかを見る。
     # 等しくなければ、範囲の中に行を含まない本文がある（D1）か、どの範囲にも入らない行がある（D2）
-    runs = con.execute("SELECT first_text, last_text, line_id FROM line_runs ORDER BY first_text")
+    # 終わった範囲はヒープ（last_text 順）で本文ごとに捨てるので、開いている範囲は今の本文の行数ほどしか残らない。
+    # 辞書全体を本文ごとになめると、本文数 × 開いた範囲の数になり終わらない（2026-12-05 に 45 分で止めた）
+    runs = con.execute("SELECT first_text, last_text, line_id FROM line_runs INDEXED BY inv_runs_first ORDER BY first_text")
     pending = runs.fetchone()
-    open_until: dict[int, int] = {}
+    open_runs: dict[int, int] = {}  # line_id → last_text
+    expiry: list[tuple[int, int]] = []  # (last_text, line_id)
     bad1, bad2, checked = [], [], 0
     for tid, ids in con.execute("SELECT id, line_ids FROM texts ORDER BY id"):
         while pending is not None and pending[0] <= tid:
             first, last, lid = pending
-            if first == tid:
-                open_until[lid] = last
+            if last >= tid:  # first < tid は本文の id に隙間があるときだけ（D4a）
+                open_runs[lid] = last
+                heapq.heappush(expiry, (last, lid))
             pending = runs.fetchone()
+        while expiry and expiry[0][0] < tid:
+            last, lid = heapq.heappop(expiry)
+            if open_runs.get(lid) == last:
+                del open_runs[lid]
         want = set(json.loads(ids))
-        have = {lid for lid, last in open_until.items() if last >= tid}
+        have = set(open_runs)
         checked += 1
         if have - want:
             bad1.append(tid)
         if want - have:
             bad2.append(tid)
-        if tid % 50_000 == 0:
-            open_until = {k: v for k, v in open_until.items() if v >= tid}
     report("D1 範囲の中のどの本文もその行を含む（全本文）", checked, len(bad1), bad1)
     report("D2 本文のどの行も範囲に入る（全本文）", checked, len(bad2), bad2)
 
