@@ -7,6 +7,7 @@ import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import java.io.File
 import java.util.ArrayDeque
@@ -58,8 +59,19 @@ class OcrIndexer(
     private val backlog = ArrayDeque<File>()
     private var draining = false
 
-    private val recognizer by lazy {
-        TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+    /// `worker` の上でだけ触る。OCR するときに作り、電源が抜かれたら閉じる。
+    /// 以前は最初の OCR で作ったまま持ち続けていた。OCR は充電中にしか回らないので、
+    /// 充電していない大半の時間も ML Kit の日本語モデルをメモリに置いていた
+    private var recognizer: TextRecognizer? = null
+
+    private fun recognizer(): TextRecognizer =
+        recognizer ?: TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+            .also { recognizer = it }
+
+    /// `worker` の上でだけ呼ぶ
+    private fun closeRecognizer() {
+        recognizer?.close()
+        recognizer = null
     }
 
     // MARK: - 状態（画面表示・Retention のガード用）
@@ -83,7 +95,17 @@ class OcrIndexer(
         if (charging == value) return
         charging = value
         Log.i(TAG, if (value) "充電中: OCR を再開" else "電源なし: OCR を止める")
-        if (value) drainIfNeeded()
+        if (value) drainIfNeeded() else releaseRecognizerLater()
+    }
+
+    /// 消化中なら今の 1 枚が終わってから閉じる（worker は 1 本なので、消化のループが抜けた後に走る）。
+    /// 閉じる前に電源が挿し直されていたら閉じない
+    private fun releaseRecognizerLater() {
+        try {
+            worker.execute { if (!charging) closeRecognizer() }
+        } catch (_: RejectedExecutionException) {
+            // shutdown 後。shutdown が閉じる
+        }
     }
 
     /// 起動時に一度だけ、`ocr.jsonl` に無いファイルを拾い直す。
@@ -110,6 +132,10 @@ class OcrIndexer(
     }
 
     fun shutdown() {
+        try {
+            worker.execute { closeRecognizer() }
+        } catch (_: RejectedExecutionException) {
+        }
         worker.shutdown()
     }
 
@@ -175,7 +201,7 @@ class OcrIndexer(
                 return
             }
 
-            val result = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
+            val result = Tasks.await(recognizer().process(InputImage.fromBitmap(bitmap, 0)))
             val lines = result.textBlocks.sumOf { block -> block.lines.size }
             val text = result.text
             val status = if (lines == 0) "empty" else "ok"
