@@ -27,7 +27,13 @@ swift-property-based は利用者が少ない（GitHub の星 26）。swift-test
 
 ## 拾い方
 
-`git log --all` の全 90 コミットの題と本文、PR 31 件の題と本文、issue 2 件を読んだ。fix・修正・直す を含むものに加え、feat や docs の本文で直したと書かれているものも拾った。初回コミット（8dfe14f）より前に直した不具合は、README と CLAUDE.md の記述から拾った。これらは直す前のコードが git に無いので、直す前の動きを README の記述から小さく再現して落ちるかを見た。
+読んだ範囲は次のとおり（2026-12-05、main は 8c2f5b7）。
+
+- コミット: `git log --all` の 90 件の題と、本文のあるコミットの本文全部
+- PR: 30 件（#1〜#32 のうち #18 と #28 は issue）の題。本文は 11 件（#4, 8, 10, 13, 17, 20, 22, 24, 26, 27, 29）を全文で読み、残り 19 件は不具合を示す語（直す、修正、誤、壊れ、落ち、消え、止まる、外れ、原因など）を含む行に絞って読んだ
+- issue: 2 件（#18、#28）の題。#18 は PR #19 の本文で中身を読んだ
+
+fix・修正・直す を含むものに加え、feat や docs や build の本文で直したと書かれているものも拾った。1 つのコミットに複数の不具合が入っているもの（3ccd622 など）は分けて数えた。初回コミット（8dfe14f）より前に直した不具合は、README と CLAUDE.md の記述から拾った。これらは直す前のコードが git に無いので、直す前の動きを README の記述から小さく再現して落ちるかを見た。
 
 ## 一覧
 
@@ -43,6 +49,7 @@ swift-property-based は利用者が少ない（GitHub の星 26）。swift-test
 | 4 | 7e1f719（#4） | Android で同じ画像が二重に OCR の列に積まれた | enqueue と reconcile が同じ画像を拾った | `OcrIndexerQueueProperty`（pendingCount は異なるファイルの数） | 落ちた（A5）。試したのは enqueue 側だけ。reconcile は `android.util.Log` を通るので JVM で動かせない |
 | 5 | aa80f10（#8） | Android で OCR に失敗した画像と、`ocr.jsonl` の行が途中で切れた画像が消えうる | 削除の判定が `indexedStems`（failed と切れた行を含む）だった | `RetentionOcrGuardProperty` | 落ちた（A2）。縮めた反例は failed の行。切れた行だけの画像が直す前に消えるかは個別に見ていない |
 | 6 | 3ccd622（#10） | Android の RemoteServer が合鍵なしで全履歴を返し、同じ端末の他アプリからも読めた | 認証も接続元の確認も無かった | `RemoteServerAuthProperty`（合鍵が違えば 401、自端末なら 403） | 落ちた（A3: 認証を常に通す、A4: 自端末の確認を外す）。403 は loopback からだけ見た |
+| 6b | 3ccd622（#10） | RemoteServer が要求行とヘッダを上限なしで読んだ（Codex Security の指摘） | `BufferedReader.readLine` は改行が来るまで溜める | `RemoteServerAuthProperty`（上限を超える要求行とヘッダは正しい合鍵でも 200 にならない） | 落ちた（A14。上限の確認を外した読み方を手で再現した） |
 | 7 | 163efe0（#13） | スリープ復帰後に Vision が壊れ、再起動まで全件 failed になった（4 日で 16,698 枚） | 失敗が続いても何もせず、reconcile も failed を読み直さなかった | `OCRFailedRowPropertyTests.reconcileRetriesFailedRows`、`OCRStuckRelaunchPropertyTests.indexerReportsStuckForFreshFailuresOnly` | 落ちた（R2、R3）。自己再起動のコマンドそのものは動かしていない |
 | 8 | 65529c1（#19、#18） | 再起動が 1 時間の制限で見送られた後、二度と再起動せず 2 時間 OCR が止まった | 知らせがしきい値に達した 1 回だけだった | `OCRStuckRelaunchPropertyTests.streakFiresOnEveryMultipleOfThreshold` ほか | 落ちた（R4） |
 | 9 | d60ef12（#22） | 分割画面の最上段の行が左右のペインで 1 行につながり、ペインの行が交互に並んだ | 破片をつなぐ判定が、境目が行の上下両方へ延びることを求めた | `OCRLayoutPaneTopPropertyTests.piecesAcrossADividerAreNeverJoined` | 落ちた（R5） |
@@ -57,6 +64,17 @@ swift-property-based は利用者が少ない（GitHub の星 26）。swift-test
 | 18 | 初回コミットより前 | 再圧縮でファイルが作り直されると撮影時刻と古い順が狂う | 撮影時刻をファイル属性から読んだ | `CaptureFilePathPropertyTests`（macOS）、`CaptureFilePathProperty`（Android） | 直す前のコードは git に無い。属性から読む形に差し替えて落ちた（R6、A12） |
 | 19 | 初回コミットより前 | `.g1` の付いた 24,148 枚で、撮影時刻と OCR の同一性が読めなくなる | `.gN` 接尾辞を知らないパース | 同上 | 直す前のコードは git に無い。接尾辞の表を空にして落ちた（R7、A13） |
 
+### 直す前への戻し方の内訳
+
+試験にした 20 件のうち、直す前で落ちるのを見たのは 19 件。戻し方は 4 通りある。
+
+- 製品のコードの修正の hunk を戻した（10 件）: 1、2、4、5、6、6b、7、8、9、14。6b は直す前の読み方を、上限の確認を外す形で手で再現した
+- 直す前のコミットのファイルに差し替えた（4 件）: 10、12、13、15
+- 直す前の判定を試験の中に関数として再現した（1 件）: 11。当時は ResumedActivities 自体が無い
+- 履歴より前の 4 件（16〜19）は、README の記述から直す前の動きを再現した。macOS と Android の CaptureFile と FrameBlackness は製品のコードを書き換え、OverlayPackages と Android の FrameBlackness の一部は試験の中の関数を差し替えた
+
+3 の 447d825 は速度の修正で、直す前でも結果が同じなので通る。
+
 ### 試験にしなかったもの
 
 | コミット（PR） | 内容 | 理由 |
@@ -67,13 +85,25 @@ swift-property-based は利用者が少ない（GitHub の星 26）。swift-test
 | b24b3ea（#25）、52da561 | 署名の鍵が作り直され、端末の版に上書きできなくなった | 署名とインストールの手順。install.sh を試すには偽の adb が要り、端末を触らない決まりと合わない |
 | 36dc2bf | sub のアイコンが本体の新デザインと別物になっていた | 見た目の判断 |
 | #17 の開発中 | OCRStore を REPLACE に戻すと落ちる | main に入る前に見つけて直したもので、壊れた版が main に無い |
+| dfac6c0（#12） | ad-hoc 署名だと再ビルドのたびに画面収録とアクセシビリティの許可が外れた | 署名とキーチェーンと TCC の設定で、生成する入力が無い |
+| 988142b（#7）、81b0ffb（#5） | 画像が消えた後も残っている文字の期間が画面に出なかった | 表示の追加で、UI の試験の道具が無い |
+
+### 一部だけ試験にしたもの（残りの部分）
+
+| コミット（PR） | 試験にしていない部分 | 理由 |
+|---|---|---|
+| a3a2269（#4） | sweep を二重に積まない、容量の sweep は 10 分あける | CaptureService の中の処理で、AccessibilityService は JVM で動かせない（Robolectric が無い） |
+| 3ccd622（#10） | 既定でオフ、接続数の上限（処理中 2 + 順番待ち 6） | 既定オフは CaptureService と画面の処理。接続数の上限は既存の `RemoteServerTest` の例で確かめていて、並行接続のタイミングに頼るので property にすると不安定になる |
+| 163efe0（#13） | 再起動のコマンド、1 時間に 1 回の制限（`OCRRelaunchPolicy`） | コマンドはアプリを終了させる。制限は再発を止める性質ではなく、再起動を抑える仕組み |
+| 8d3bade（#26） | ロック画面の間は ON に戻さない、sub 以外が OFF にしたら通知する、更新後に監視を起こし直す | GuardianService と BootReceiver の処理で、JVM で動かせない |
+| 1f84bc4（#29） | CaptureService の destroyed の確認と、handler の積み残しを外す処理 | 同上 |
 
 ## 試験の中で見つけたもの（直していない）
 
 | # | 場所 | 中身 | 確かめた範囲 |
 |---|---|---|---|
-| A | Android `OcrLog.parseLine` | 数値の途中で切れた行の後ろに改行なしで次の行が続くと、前の行の t と次の行の status と text を組み合わせて 1 行として読む。`textSecuredStems` が切れた行の画像を「文字が確定した」とみなし、Retention が消しうる | parseLine の戻り値で確かめた。実際に消えるところは見ていない。生成器からはこの形を外した |
+| A | Android `OcrLog.parseLine` | 数値の途中で切れた行の後ろに改行なしで次の行が続くと、前の行の t と次の行の status と text を組み合わせて 1 行として読む。`textSecuredStems` が切れた行の画像を「文字が確定した」とみなし、Retention が消す | 一時的な JVM の試験で、切れた行の画像 `120000_000.jpg` が `textSecuredStems` に入り、`Retention.sweep` で消えるのを見た（deleted=1）。書き込みの途中で落ちた後に追記したとき、この形になる。生成器からはこの形を外した |
 | B | Android `StatsStore.rescan` | 正規表現に合うが日付として無効な名前（`2026-13-01/250000_000.jpg`）が文字列順で最新になると、lastDate が null になる。447d825 の前は更新時刻で埋まっていた | 撮影が作る名前では起きない。生成器から外した |
-| C | sub `ResumedActivities` | PAUSED を経ない STOPPED（実機で 10 日に 73 件）をモデルに足すと、今のコードでも落ちる。途中のスワイプで STOPPED の来ない PAUSED が残り、10 秒以内に同じクラスの別インスタンスが PAUSED を経ずに STOPPED になると、RESUMED が 1 つ残る。決済アプリで起きると OFF のまま残り、記録が止まる | モデル上の反例（`artifacts/bug-property-tests/probe-sub-direct-stop.txt`）。実機で起きるかは確かめていない |
+| C | sub `ResumedActivities` | PAUSED を経ない STOPPED（実機で 10 日に 73 件）をモデルに足すと、今のコードでも落ちる。途中のスワイプで STOPPED の来ない PAUSED が残り、10 秒以内に同じクラスの別インスタンスが PAUSED を経ずに STOPPED になると、RESUMED が 1 つ残る。決済アプリで起きると OFF のまま残り、記録が止まる | モデル上の反例（`artifacts/bug-property-tests/probe-sub-direct-stop.txt`）。反例を出したのは Android 担当の子で、ここでは流し直していない。実機で起きるかは確かめていない |
 | D | Android `CaptureFile` | `.g4` 以上は剥がさない | 接尾辞の表が g1〜g3 だけなので設計どおり |
 | E | Android `OcrIndexer.reconcile` | shutdown の後に呼ぶと RejectedExecutionException を投げる | 今は main thread の onServiceConnected からしか呼ばれず、起きない |
