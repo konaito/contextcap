@@ -29,7 +29,7 @@ macOSアプリ、AndroidアプリとAndroidのsub、`ocr.sqlite`、端末内の`
 ## Learning
 
 - 実測値と罠は、各版の`README.md`と`docs/results/`に残します
-- 失敗は、Androidの契約のunit test（`CaptureFileTest`、`RetentionTest`、`StatsStoreTest`）、`macos/scripts/run-tests.sh`、`.claude/skills/verify-contextcap-android`に戻します
+- 失敗は、Androidの契約のunit test（`CaptureFileTest`、`RetentionTest`、`StatsStoreTest`）、`macos/scripts/run-tests.sh`、過去の不具合のproperty test（`tests/property/README.md`）、`.claude/skills/verify-contextcap-android`に戻します
 
 ## Evaluation
 
@@ -64,9 +64,11 @@ SKIP_INSTALL=1 ./scripts/build-app.sh  # .app 生成まで（/Applications を�
 open /Applications/ContextCap.app
 ```
 
-**テストターゲットは存在しない**（`Package.swift` は executable のみ）。
-`swift test` は `error: no tests found; create a target in the 'Tests' directory` で落ちる。
-macOS 側のロジックを変えたら、対応する Android 側の unit test（下記）で契約を確認するか、実機で見る。
+`swift test` は `Tests/ContextCapTests`（swift-testing と swift-property-based）を流す。
+中身は過去に直した不具合の property test で、一覧は `tests/property/README.md` にある。
+依存の swift-property-based は試験のターゲットだけが使い、`.app` にはリンクしない。
+`macos/scripts/run-tests.sh`（対象ソースを直接コンパイルして叩く旧来の試験）も残っている。
+macOS 側のロジックを変えたら、両方と、対応する Android 側の unit test（下記）で契約を確認する。
 
 `build-app.sh` はキーチェーンの Developer ID Application 証明書で署名する（Hardened Runtime・timestamp 付き）。
 designated requirement が identifier + チーム ID になるので、**再ビルドしても画面収録・アクセシビリティの許可は外れない。**
@@ -136,8 +138,10 @@ Android 17 の実機（Pixel 10 Pro Fold、2026-11-19）では、以前 UI で�
   既存アーカイブに `.g1` が 24,148 枚あり、読めないと撮影時刻の解釈と OCR の同一性判定が壊れる
 
 **契約の unit test は主に Android 側にある**（`CaptureFileTest` / `RetentionTest` / `StatsStoreTest`）。
-macOS 側にはテストターゲットが無いので `macos/scripts/run-tests.sh` が対象ソースを直接
-コンパイルして叩く（`Retention` の未 OCR ガードはここで実発火させて確認する）。
+macOS 側は `macos/scripts/run-tests.sh` が対象ソースを直接コンパイルして叩く
+（`Retention` の未 OCR ガードはここで実発火させて確認する）。過去の不具合の property test は
+`swift test`、Android の `property/`、`tests/property/`（Python）にあり、一覧と直す前に戻して
+落ちるのを見る手順（`tests/property/revert-check.sh`）は `tests/property/README.md`。
 
 `OcrLog` は `org.json` と `android.util.Log` を使わない。使うと JVM unit test から検証できなくなる
 （`BlackoutLog` に同じ理由が明記されている）。ここを「普通に JSONObject でいいだろう」と

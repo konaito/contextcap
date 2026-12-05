@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# macOS 側にはテストターゲットが無い（Package.swift は executable のみ）ので、
-# 検証したいソースを直接コンパイルして叩く。`swift test` は使えない。
+# 検証したいソースを直接コンパイルして叩く。過去の不具合の property test は
+# `swift test`（Tests/ContextCapTests）にあり、こちらとは別に流す。
 #
 #   ./scripts/run-tests.sh
 set -euo pipefail
