@@ -43,7 +43,7 @@ struct OCRStoreTest {
     static func search(_ url: URL, _ word: String) -> [String] {
         let (ids, value) = word.count >= 3
             ? (OCRStore.matchingTextIDs, "\"\(word)\"")
-            : (OCRStore.matchingTextIDsShort, word)
+            : (OCRStore.matchingTextIDsShort, OCRStore.likeEscaped(word))
         return query(url, """
         SELECT base FROM frames WHERE status = 'ok' AND text_id IN (\(ids)) ORDER BY base;
         """, value)
@@ -158,11 +158,9 @@ struct OCRStoreTest {
                 if !text.isEmpty { texts[base] = text }
             }
             var mismatches = 0
-            for word in ["請求書", "error", "Error 4", "会議", "OK", "の", "Cap", "abc", "メニュー"] {
-                // trigram は ASCII の大文字小文字を区別しない。2 文字以下の instr は区別する（旧形式と同じ）
-                let want = texts.filter {
-                    word.count < 3 ? $0.value.contains(word) : $0.value.lowercased().contains(word.lowercased())
-                }.keys.sorted()
+            for word in ["請求書", "error", "Error 4", "会議", "OK", "ok", "oK", "の", "Cap", "abc", "メニュー", "aB"] {
+                // 語の長さによらず ASCII の大文字小文字を区別しない（3 文字以上は trigram、2 文字以下は LIKE の走査。#39）
+                let want = texts.filter { $0.value.lowercased().contains(word.lowercased()) }.keys.sorted()
                 if search(random, word) != want { mismatches += 1; print("     mismatch: \(word)") }
             }
             check(mismatches == 0, "ランダムな 300 枚で、素朴な部分一致と検索結果が一致する")

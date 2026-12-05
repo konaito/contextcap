@@ -63,13 +63,19 @@ def fmt(ts: float) -> str:
 
 
 def term_hits(con, term: str, since: float, until: float) -> dict[int, dict[int, float]]:
-    """語を含む行が出たフレームを 窓 → {行 id: 最新 ts} で返す。3 文字以上は FTS、未満は instr。"""
+    """語を含む行が出たフレームを 窓 → {行 id: 最新 ts} で返す。3 文字以上は FTS、未満は LIKE。
+
+    どちらも ASCII の大文字小文字を区別しない（trigram に合わせて LIKE で走査する。#39。以前の instr は区別していた）。
+    LIKE は ASCII しか畳まないので、Ä や全角の英字の大文字小文字は 2 文字以下でだけ区別が残る。
+    SQL は OCRStore.matchingTextIDsShort と同じ。
+    """
     if len(term) >= 3:
         sub = "SELECT rowid FROM lines_fts WHERE lines_fts MATCH ?"
         arg = '"' + term.replace('"', '""') + '"'
     else:
-        sub = "SELECT id FROM lines WHERE instr(text, ?) > 0"
-        arg = term
+        sub = "SELECT id FROM lines WHERE text LIKE '%' || ? || '%' ESCAPE '\\'"
+        # % と _ と \ を文字どおりに引く
+        arg = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     # 当たった行 → line_runs → frames_text の範囲、の順に固定する。CROSS JOIN と単項 + を外すと、
     # SQLite は frames_status で全フレームを舐める計画を選ぶ。"TypeError" 1 語の全期間検索が
     # 14.6 秒 → 0.14 秒になった（2026-10-23・48.9 万フレームで実測）
