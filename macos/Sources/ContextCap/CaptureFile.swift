@@ -65,8 +65,27 @@ enum CaptureFile {
     }
 
     /// 親ディレクトリ名 + 基底名から撮影時刻を解釈する。規約外の名前なら nil
+    /// （Kotlin 側 `CaptureFile.captureDateOf` と同じ表で試験している。#36）
     static func captureDate(of url: URL) -> Date? {
+        // DateFormatter は桁の足りない数字（2026-1-5）や全角の数字も読むので、先に形を照合する
+        guard isCanonical(day: url.deletingLastPathComponent().lastPathComponent,
+                          base: baseName(of: url)) else { return nil }
         let day = url.deletingLastPathComponent().lastPathComponent
         return parser.date(from: "\(day) \(baseName(of: url))")
+    }
+
+    /// 日付ディレクトリ名が `YYYY-MM-DD`、基底名が `HHmmss_SSS` の形か。数字は ASCII の 0〜9 だけ。
+    /// 値の範囲（13 月、24 時など）はパーサが落とす
+    static func isCanonical(day: String, base: String) -> Bool {
+        matches(day, shape: "0000-00-00") && matches(base, shape: "000000_000")
+    }
+
+    /// shape の "0" は ASCII の数字 1 文字、それ以外の文字はその文字そのものに当たる
+    private static func matches(_ s: String, shape: String) -> Bool {
+        let a = Array(s.utf8), p = Array(shape.utf8)
+        guard a.count == p.count else { return false }
+        return zip(a, p).allSatisfy { c, q in
+            q == UInt8(ascii: "0") ? (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(c) : c == q
+        }
     }
 }

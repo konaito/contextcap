@@ -13,6 +13,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /// 保存形式 `<root>/YYYY-MM-DD/HHmmss_SSS.jpg` の不変条件（docs/invariants.md の F 節）。
@@ -62,18 +63,20 @@ class InvariantCaptureFileTest {
         assertTrue(earlier.before(beforeTurn) && k1 > k2)
     }
 
-    /// 反例: 規約外の名前を null にしない。文書（「規約外の名前なら null」）と食い違う。
-    /// 桁の足りない日付と時刻を受け付け、規約どおりの名前に戻すと別の文字列になる
+    /// F3（#36 で直した）: 規約外の名前は null。macOS 側 `InvariantCaptureFileTests` と同じ表。
+    /// 直す前は 2026-1-5 の日付と、末尾に余分な文字がある名前（`SimpleDateFormat.parse` は読めた所で止まる）を受け付けた
     @Test
-    fun `F3 の反例 規約外の名前を受け付ける`() {
+    fun `F3 規約外の名前は null`() {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
-        val odd = File("/root/2026-1-5/120000_000.jpg")
-        val d = CaptureFile.captureDateOf(odd)
-        assertNotNull(d)
-        assertEquals("2026-01-05", CaptureFile.dayDirName(d))
-        // 末尾に余分な文字がある名前も受け付ける（SimpleDateFormat.parse は先頭から読めた所で止まる）
-        val trailing = CaptureFile.captureDateOf(File("/root/2026-01-05/120000_000x.jpg"))
-        assertEquals(CaptureFile.captureDateOf(File("/root/2026-01-05/120000_000.jpg")), trailing)
+        for (path in NON_CANONICAL) {
+            assertNull(CaptureFile.captureDateOf(File("/root/$path")), path)
+        }
+        for (path in CANONICAL) {
+            val d = assertNotNull(CaptureFile.captureDateOf(File("/root/$path")), path)
+            val (day, name) = path.split('/')
+            assertEquals(day, CaptureFile.dayDirName(d), path)
+            assertEquals(CaptureFile.baseNameOf(File(name)), CaptureFile.timeStem(d), path)
+        }
     }
 
     /// F3 の正の側: 受け付けた名前は、時刻に戻してまた名前にすると同じ値の時刻を指す。
@@ -93,5 +96,40 @@ class InvariantCaptureFileTest {
             assertEquals(day, CaptureFile.dayDirName(back))
             assertEquals(stem, CaptureFile.timeStem(back))
         }
+    }
+
+    companion object {
+        /// 規約外の名前（root からの相対パス）。macOS 側 `InvariantCaptureFileTests.nonCanonical` と同じ並び
+        val NON_CANONICAL = listOf(
+            "2026-1-5/120000_000.jpg",          // 桁の足りない日付
+            "2026-01-05/120000_000x.jpg",       // 末尾に余分な文字
+            "2026-01-05/120000_000.g4.jpg",     // 規約に無い世代
+            "2026-01-05/120000_000.G1.jpg",     // 大文字の世代
+            "2026-01-05/120000_000.jpg.tmp",    // 書き込み途中の一時ファイル
+            "2026-01-05/12000_0000.jpg",        // 区切りの位置が違う
+            "2026-01-05/120000_00.jpg",         // ミリ秒が 2 桁
+            "2026-01-05/1200000_000.jpg",       // 時刻が 7 桁
+            "2026-01-05/120000-000.jpg",        // 区切りの文字が違う
+            "２０２６-01-05/120000_000.jpg",     // 全角の数字
+            "2026-01-05/１20000_000.jpg",       // 全角の数字
+            " 2026-01-05/120000_000.jpg",       // 先頭に空白
+            "2026-01-05/ 120000_000.jpg",       // 基底名の先頭に空白
+            "2026-13-05/120000_000.jpg",        // 13 月
+            "2026-02-30/120000_000.jpg",        // 2 月 30 日
+            "2026-01-05/240000_000.jpg",        // 24 時
+            "2026-01-05/126000_000.jpg",        // 60 分
+            "2026-01-05/120060_000.jpg",        // 60 秒
+            "notadate/whatever.jpg",
+        )
+
+        /// 規約どおりの名前。`.gN` は既存アーカイブに残る正規の変種
+        val CANONICAL = listOf(
+            "2026-01-05/120000_000.jpg",
+            "2026-01-05/120000_000.g1.jpg",
+            "2026-01-05/120000_000.g2.jpg",
+            "2026-01-05/120000_000.g3.jpg",
+            "2024-02-29/000000_000.jpg",
+            "2026-12-31/235959_999.jpg",
+        )
     }
 }

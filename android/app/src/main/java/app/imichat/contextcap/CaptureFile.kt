@@ -50,8 +50,18 @@ object CaptureFile {
         val day = file.parentFile?.name ?: return null
         return try {
             parser().parse("$day ${baseNameOf(file)}")
+                // parse は先頭から読めた所で止まり、桁の足りない数字（2026-1-5）も読むので、形も照合する（#36）
+                ?.takeIf { isCanonical(day, baseNameOf(file)) }
         } catch (e: ParseException) {
             null
         }
     }
+
+    private val DAY_SHAPE = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+    private val STEM_SHAPE = Regex("[0-9]{6}_[0-9]{3}")
+
+    /// 日付ディレクトリ名が `YYYY-MM-DD`、基底名が `HHmmss_SSS` の形か。数字は ASCII の 0〜9 だけ。
+    /// 値の範囲（13 月、24 時など）はパーサが落とす（macOS 側 `CaptureFile.isCanonical` と対）
+    fun isCanonical(day: String, base: String): Boolean =
+        DAY_SHAPE.matches(day) && STEM_SHAPE.matches(base)
 }
