@@ -108,7 +108,7 @@ F3 は、両方とも `2026-1-5/120000_000.jpg` を受け付ける（`2026-01-05
 | D3 | 範囲は first ≤ last で、同じ行の範囲は重ならない | `internText` の「最新の範囲 1 つだけを延ばす」 | 試験 150 回。実データ 15,189,749 範囲 | 成立 |
 | D4 | `lines.text` と `texts.line_ids` に重複が無い。`texts.id` は 1 から隙間なく連番。行は改行を含まない | `internLine`・`internText` の引き当て、D1 の帰納 | 試験 150 回。実データ（lines 5,323,190、texts 584,997） | 成立。契約の外で反例（NUL） |
 | D5 | `shots.text` は書いた本文を返す。`text_id` が NULL ⇔ 本文が空。ok なら text_id あり、ok 以外は NULL、empty は lines = 0 | `shots` ビュー、`TextArchive` | 試験 150 回。実データ 823,988 行 | 成立 |
-| D6 | 3 文字以上の語の検索は、行を大文字小文字を無視して部分一致で探した結果と同じ | 検索全般（「旧形式と同じ結果」の約束） | 試験 150 回 × 7 語。実データ: 実在の行から切り出した 40 語 × 全行 | 成立。2 文字以下とは大文字小文字の扱いが違う [#39](https://github.com/konaito/contextcap/issues/39)。直した（[#49](https://github.com/konaito/contextcap/pull/49)、ASCII だけ） |
+| D6 | 3 文字以上の語の検索は、行を大文字小文字を無視して部分一致で探した結果と同じ | 検索全般（「旧形式と同じ結果」の約束） | 試験 150 回 × 12 語（3 文字以上 7 語、2 文字以下 5 語は #49 で足した）。実データ: 実在の行から切り出した 40 語 × 全行（3 文字以上だけ） | 成立。2 文字以下とは大文字小文字の扱いが違う [#39](https://github.com/konaito/contextcap/issues/39)。直した（[#49](https://github.com/konaito/contextcap/pull/49)、ASCII だけ） |
 | D7 | `lines.key`・`texts.key` は本文の SHA-256 の先頭 8 バイトを big-endian の符号付き整数にした値（Swift と `ocr-compact.py` で同じ） | 辞書の引き当て、移行 | 証明（畳み込み = 8 バイトの連結）。実データ: lines 全行、texts 2 万件を無作為抽出 | 成立 |
 | D8 | 参照が切れていない（frames → texts、texts の各要素 → lines、line_runs → lines と texts の id の範囲、lines_fts の文書数 = lines） | `shots` ビュー、検索 | 実データ（要素 70,761,145 個） | 成立 |
 | D9 | `frames.lines` = 本文の空でない行の数（空行はまとまりの区切り） | 行数の集計 | 試験（Y2）。実データ: ok の 787,493 行 | 成立 |

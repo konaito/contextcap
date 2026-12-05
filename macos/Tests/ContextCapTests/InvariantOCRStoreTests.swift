@@ -140,6 +140,27 @@ private let textsGen = textGen.array(of: 1...4).array(of: 1...12).map { pool -> 
         #expect(bases("Ab") == ["000001_000", "000005_000"])
     }
 
+    /// D6（#39）: アプリの文字の窓の検索（`TextArchive.search`）も、2 文字以下で ASCII の大文字小文字を区別せず、
+    /// `%`・`_` を文字どおりに引く。SQL の定数だけでなく、語を渡す経路（`likeEscaped`）まで通す
+    @MainActor @Test func textArchiveSearchFoldsAsciiCaseForShortWords() async {
+        let db = InvDB()
+        do {
+            let store = OCRStore(url: db.url)!
+            for (i, text) in ["ABC", "a_b", "100%", "xyz"].enumerated() { store.insert(invRow(i + 1, text)) }
+        }
+        let archive = TextArchive(databaseURL: db.url)
+        func texts(_ word: String) async -> Set<String> {
+            await withCheckedContinuation { cont in
+                archive.search(word) { passages in cont.resume(returning: Set(passages.map(\.text))) }
+            }
+        }
+        #expect(await texts("ab") == ["ABC"])
+        #expect(await texts("Ab") == ["ABC"])
+        #expect(await texts("_") == ["a_b"])
+        #expect(await texts("%") == ["100%"])
+        #expect(await texts("abc") == ["ABC"])
+    }
+
     /// D6 の残り（直していない）: SQLite の lower() は ASCII しか畳まない。trigram は Ä やギリシャ文字、
     /// 全角の英字も畳むので、ASCII 以外の大文字小文字は、2 文字以下の語でだけまだ区別する。いまの形を固定する
     @Test func shortQueriesStillDistinguishNonAsciiCase() {
