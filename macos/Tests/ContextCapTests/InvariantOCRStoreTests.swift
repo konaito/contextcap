@@ -89,13 +89,15 @@ private let textsGen = textGen.array(of: 1...4).array(of: 1...12).map { pool -> 
             let back = db.column("SELECT text FROM shots ORDER BY base")
             #expect(back == texts.map { Optional($0) })
             #expect(db.int("SELECT count(*) FROM frames WHERE (text_id IS NULL) != (status = 'empty')") == 0)
-            // D6 3 文字以上の語の検索（lines_fts → line_runs → texts）は、本文を ASCII の大文字小文字を
-            // 無視して部分一致で探した結果と同じ
-            for word in ["abc", "Abc", "abcd", "メニュー", "x\"y", "TypeError", "or: x"] {
-                let phrase = "\"" + word.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+            // D6 語の検索は、長さによらず、本文を ASCII の大文字小文字を無視して部分一致で探した結果と同じ。
+            // 3 文字以上は lines_fts → line_runs → texts、2 文字以下は lines の走査（#39 で 2 文字以下もそろえた）
+            for word in ["abc", "Abc", "abcd", "メニュー", "x\"y", "TypeError", "or: x", "ab", "AB", "bC", "ニ", "Y"] {
+                let (ids, value) = word.count >= 3
+                    ? (OCRStore.matchingTextIDs, "\"" + word.replacingOccurrences(of: "\"", with: "\"\"") + "\"")
+                    : (OCRStore.matchingTextIDsShort, OCRStore.likeEscaped(word))
                 let got = Set(db.column("""
-                    SELECT base FROM frames WHERE status = 'ok' AND text_id IN (\(OCRStore.matchingTextIDs))
-                    """, phrase).compactMap { $0 })
+                    SELECT base FROM frames WHERE status = 'ok' AND text_id IN (\(ids))
+                    """, value).compactMap { $0 })
                 let want = Set(texts.enumerated().filter { $0.element.lowercased().contains(word.lowercased()) }
                     .map { String(format: "%06d_000", $0.offset) })
                 #expect(got == want, "\(word)")
@@ -104,18 +106,52 @@ private let textsGen = textGen.array(of: 1...4).array(of: 1...12).map { pool -> 
         #expect(runs == 150)
     }
 
-    /// D6 の補足（反例ではなく非対称）: 3 文字以上は FTS5 trigram で大文字小文字を区別せず、
-    /// 2 文字以下は instr で区別する。同じ「ab」を含む画面でも、語の長さで当たり方が変わる
-    @Test func shortAndLongQueriesFoldCaseDifferently() {
+    /// D6（#39）: 2 文字以下の語も、3 文字以上と同じく ASCII の大文字小文字を区別しない。
+    /// 直す前は、3 文字以上は FTS5 trigram で区別せず、2 文字以下は instr で区別していたので、
+    /// `ABC` だけの画面が `abc` では当たり `ab` では当たらなかった
+    @Test func shortAndLongQueriesFoldAsciiCaseAlike() {
         let db = InvDB()
         do {
             let store = OCRStore(url: db.url)!
             store.insert(invRow(1, "ABC"))
         }
-        let long = db.column("SELECT count(*) FROM (\(OCRStore.matchingTextIDs))", "\"abc\"").first
-        let short = db.column("SELECT count(*) FROM (\(OCRStore.matchingTextIDsShort))", "ab").first
-        #expect(long == "1")
-        #expect(short == "0")
+        #expect(db.column("SELECT count(*) FROM (\(OCRStore.matchingTextIDs))", "\"abc\"").first == "1")
+        for word in ["ab", "AB", "aB", "Ab", "a", "C"] {
+            #expect(db.column("SELECT count(*) FROM (\(OCRStore.matchingTextIDsShort))", word).first == "1", "\(word)")
+        }
+    }
+
+    /// D6（#39）: 2 文字以下の走査は LIKE なので、`%`・`_`・`\` は `likeEscaped` で文字どおりに引く
+    @Test func shortQueriesMatchLikeWildcardsLiterally() {
+        let db = InvDB()
+        do {
+            let store = OCRStore(url: db.url)!
+            for (i, text) in ["ab", "100%", "a_b", "x\\y", "AB"].enumerated() { store.insert(invRow(i + 1, text)) }
+        }
+        func bases(_ word: String) -> Set<String> {
+            Set(db.column("""
+                SELECT base FROM frames WHERE status = 'ok' AND text_id IN (\(OCRStore.matchingTextIDsShort))
+                """, OCRStore.likeEscaped(word)).compactMap { $0 })
+        }
+        #expect(bases("%") == ["000002_000"])
+        #expect(bases("_") == ["000003_000"])
+        #expect(bases("a_") == ["000003_000"])
+        #expect(bases("\\") == ["000004_000"])
+        #expect(bases("Ab") == ["000001_000", "000005_000"])
+    }
+
+    /// D6 の残り（直していない）: SQLite の lower() は ASCII しか畳まない。trigram は Ä やギリシャ文字、
+    /// 全角の英字も畳むので、ASCII 以外の大文字小文字は、2 文字以下の語でだけまだ区別する。いまの形を固定する
+    @Test func shortQueriesStillDistinguishNonAsciiCase() {
+        let db = InvDB()
+        do {
+            let store = OCRStore(url: db.url)!
+            store.insert(invRow(1, "ÄBC ＡＢＣ"))
+        }
+        #expect(db.column("SELECT count(*) FROM (\(OCRStore.matchingTextIDs))", "\"äbc\"").first == "1")
+        #expect(db.column("SELECT count(*) FROM (\(OCRStore.matchingTextIDs))", "\"ａｂｃ\"").first == "1")
+        #expect(db.column("SELECT count(*) FROM (\(OCRStore.matchingTextIDsShort))", "äb").first == "0")
+        #expect(db.column("SELECT count(*) FROM (\(OCRStore.matchingTextIDsShort))", "ａｂ").first == "0")
     }
 
     /// D4 の反例（契約の外）: NUL を含む行は sqlite3_bind_text の長さ -1 で NUL の手前までしか入らない。
