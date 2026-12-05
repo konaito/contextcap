@@ -1,0 +1,30 @@
+diff --git a/android/sub/src/test/java/app/imichat/contextcap/sub/property/ResumedActivitiesModelProperty.kt b/android/sub/src/test/java/app/imichat/contextcap/sub/property/ResumedActivitiesModelProperty.kt
+index ddd8ba6..8bc25c7 100644
+--- a/android/sub/src/test/java/app/imichat/contextcap/sub/property/ResumedActivitiesModelProperty.kt
++++ b/android/sub/src/test/java/app/imichat/contextcap/sub/property/ResumedActivitiesModelProperty.kt
+@@ -10,6 +10,7 @@ import io.kotest.property.Arb
+ import io.kotest.property.PropTestConfig
+ import io.kotest.property.arbitrary.bind
+ import io.kotest.property.arbitrary.enum
++import io.kotest.property.arbitrary.filter
+ import io.kotest.property.arbitrary.int
+ import io.kotest.property.arbitrary.list
+ import io.kotest.property.checkAll
+@@ -44,7 +45,7 @@ class ResumedActivitiesModelProperty {
+     private data class Cmd(val kind: Kind, val a: Int, val b: Int, val gap: Int)
+ 
+     private val commands = Arb.list(
+-        Arb.bind(Arb.enum<Kind>(), Arb.int(0, 99), Arb.int(0, 99), Arb.int(1, 4_000), ::Cmd),
++        Arb.bind(Arb.enum<Kind>().filter { it != Kind.SPLIT } /* 分割画面を外し、途中のスワイプで落ちるかを見る */, Arb.int(0, 99), Arb.int(0, 99), Arb.int(1, 4_000), ::Cmd),
+         1..60,
+     )
+ 
+@@ -70,7 +71,7 @@ class ResumedActivitiesModelProperty {
+     }
+ 
+     /** 試験する判定。直す前の判定と差し替えて落ちることを確かめるために口を分けてある */
+-    private fun judge(): Judge = CurrentJudge()
++    private fun judge(): Judge = LegacyLastResumedJudge() // 8d3bade の前の判定
+ 
+     private interface Judge {
+         fun feed(e: Event)

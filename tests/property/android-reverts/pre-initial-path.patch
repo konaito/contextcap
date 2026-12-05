@@ -1,0 +1,12 @@
+diff --git a/android/app/src/main/java/app/imichat/contextcap/CaptureFile.kt b/android/app/src/main/java/app/imichat/contextcap/CaptureFile.kt
+index 39d47b6..bb54d10 100644
+--- a/android/app/src/main/java/app/imichat/contextcap/CaptureFile.kt
++++ b/android/app/src/main/java/app/imichat/contextcap/CaptureFile.kt
+@@ -47,6 +47,7 @@ object CaptureFile {
+ 
+     /// 親ディレクトリ名 + 基底名から撮影時刻を解釈する。規約外の名前なら null
+     fun captureDateOf(file: File): Date? {
++        if (true) return Date(file.lastModified()) // 直す前の再現: ファイル属性から読む
+         val day = file.parentFile?.name ?: return null
+         return try {
+             parser().parse("$day ${baseNameOf(file)}")

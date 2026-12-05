@@ -1,0 +1,60 @@
+diff --git a/android/app/src/main/java/app/imichat/contextcap/StatsStore.kt b/android/app/src/main/java/app/imichat/contextcap/StatsStore.kt
+index cc6c578..aefb029 100644
+--- a/android/app/src/main/java/app/imichat/contextcap/StatsStore.kt
++++ b/android/app/src/main/java/app/imichat/contextcap/StatsStore.kt
+@@ -30,46 +30,25 @@ class StatsStore(val root: File) {
+     fun rescan() {
+         var newCount = 0
+         var newBytes = 0L
+-        var minKey: String? = null
+-        var maxKey: String? = null
+-        var minFile: File? = null
+-        var maxFile: File? = null
+-        var oddFirst: Date? = null
+-        var oddLast: Date? = null
++        var newFirst: Date? = null
++        var newLast: Date? = null
+ 
+         root.walkTopDown()
+             .filter { it.isFile && it.extension.lowercase() == "jpg" }
+             .forEach { file ->
+                 newCount += 1
+                 newBytes += file.length()
+-                val day = file.parentFile?.name.orEmpty()
+-                val stem = CaptureFile.baseNameOf(file)
+-                if (DAY_PATTERN.matches(day) && STEM_PATTERN.matches(stem)) {
+-                    val key = "$day $stem"
+-                    if (minKey.let { it == null || key < it }) {
+-                        minKey = key
+-                        minFile = file
+-                    }
+-                    if (maxKey.let { it == null || key > it }) {
+-                        maxKey = key
+-                        maxFile = file
+-                    }
+-                } else {
+-                    val captured = CaptureFile.captureDateOf(file) ?: Date(file.lastModified())
+-                    val first = oddFirst
+-                    val last = oddLast
+-                    if (first == null || captured.before(first)) oddFirst = captured
+-                    if (last == null || captured.after(last)) oddLast = captured
+-                }
++                val captured = CaptureFile.captureDateOf(file) ?: Date(file.lastModified())
++                val currentFirst = newFirst
++                val currentLast = newLast
++                if (currentFirst == null || captured.before(currentFirst)) newFirst = captured
++                if (currentLast == null || captured.after(currentLast)) newLast = captured
+             }
+ 
+-        val parsedFirst = minFile?.let { CaptureFile.captureDateOf(it) }
+-        val parsedLast = maxFile?.let { CaptureFile.captureDateOf(it) }
+-
+         count = newCount
+         totalBytes = newBytes
+-        firstDate = listOfNotNull(parsedFirst, oddFirst).minOrNull()
+-        lastDate = listOfNotNull(parsedLast, oddLast).maxOrNull()
++        firstDate = newFirst
++        lastDate = newLast
+     }
+ 
+     /// 撮影 1 枚分の増分更新

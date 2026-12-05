@@ -1,0 +1,13 @@
+diff --git a/android/app/src/test/java/app/imichat/contextcap/property/OverlayPackagesProperty.kt b/android/app/src/test/java/app/imichat/contextcap/property/OverlayPackagesProperty.kt
+index 21d9f4d..9f53bd7 100644
+--- a/android/app/src/test/java/app/imichat/contextcap/property/OverlayPackagesProperty.kt
++++ b/android/app/src/test/java/app/imichat/contextcap/property/OverlayPackagesProperty.kt
+@@ -57,7 +57,7 @@ class OverlayPackagesProperty {
+         checkAll(PropTestConfig(iterations = 1_000), imes.flatMap { set -> events(set).map { set to it } }, Arb.boolean()) { (imeSet, evs), startWithApp ->
+             val initial = if (startWithApp) apps[1] else null
+             val expected = evs.lastOrNull { !it.overlay }?.pkg ?: initial
+-            assertEquals(expected, fold(evs, imeSet, initial), "IME=$imeSet events=$evs")
++            assertEquals(expected, legacyFold(evs, imeSet, initial), "IME=$imeSet events=$evs")
+         }
+     }
+ 

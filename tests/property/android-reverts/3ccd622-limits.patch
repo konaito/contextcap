@@ -1,0 +1,25 @@
+diff --git a/android/app/src/main/java/app/imichat/contextcap/RemoteServer.kt b/android/app/src/main/java/app/imichat/contextcap/RemoteServer.kt
+index 61b94ac..141d308 100644
+--- a/android/app/src/main/java/app/imichat/contextcap/RemoteServer.kt
++++ b/android/app/src/main/java/app/imichat/contextcap/RemoteServer.kt
+@@ -168,11 +168,10 @@ class RemoteServer(
+         val requestLine = readLine(input, deadline) ?: return null
+         var authorization: String? = null
+         var headerBytes = 0
+-        repeat(MAX_HEADERS) {
++        repeat(Int.MAX_VALUE) {
+             val line = readLine(input, deadline) ?: return null
+             if (line.isEmpty()) return Request(requestLine, authorization)
+             headerBytes += line.length
+-            if (headerBytes > MAX_HEADER_BYTES) return null
+             val colon = line.indexOf(':')
+             if (colon > 0 && line.substring(0, colon).trim().equals("Authorization", ignoreCase = true)) {
+                 authorization = line.substring(colon + 1).trim()
+@@ -190,7 +189,6 @@ class RemoteServer(
+             val b = input.read()
+             if (b < 0) return null
+             if (b == '\n'.code) break
+-            if (buf.size() >= MAX_LINE_BYTES) return null
+             buf.write(b)
+         }
+         return buf.toString(Charsets.ISO_8859_1.name()).removeSuffix("\r")

@@ -1,0 +1,13 @@
+diff --git a/android/app/src/main/java/app/imichat/contextcap/RemoteServer.kt b/android/app/src/main/java/app/imichat/contextcap/RemoteServer.kt
+index 61b94ac..a251bca 100644
+--- a/android/app/src/main/java/app/imichat/contextcap/RemoteServer.kt
++++ b/android/app/src/main/java/app/imichat/contextcap/RemoteServer.kt
+@@ -151,7 +151,7 @@ class RemoteServer(
+                 s.soTimeout = READ_TIMEOUT_MS
+                 val out = s.getOutputStream()
+                 // 要求を読む前に弾く。同じ端末の他アプリには何も読ませない
+-                if (isLocalPeer(s.inetAddress)) return writeText(out, 403, "forbidden\n")
++                // 3ccd622 の前は接続元を見なかった
+                 val request = readRequest(BufferedInputStream(s.getInputStream()))
+                     ?: return writeText(out, 400, "bad request\n")
+                 respond(request, out)

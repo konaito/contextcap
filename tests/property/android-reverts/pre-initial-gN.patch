@@ -1,0 +1,13 @@
+diff --git a/android/app/src/main/java/app/imichat/contextcap/CaptureFile.kt b/android/app/src/main/java/app/imichat/contextcap/CaptureFile.kt
+index 39d47b6..396ad4f 100644
+--- a/android/app/src/main/java/app/imichat/contextcap/CaptureFile.kt
++++ b/android/app/src/main/java/app/imichat/contextcap/CaptureFile.kt
+@@ -25,7 +25,7 @@ object CaptureFile {
+     /// 過去に段階圧縮していた頃の接尾辞。**新規ファイルには付かない。**
+     /// 2026-08-18 に再圧縮を廃止したが、既に .gN が付いたファイルが残っている環境では
+     /// これを読めないと撮影時刻の解釈と OCR の同一性判定が壊れる。消さないこと。
+-    val LEGACY_GENERATION_SUFFIXES = listOf(1 to "g1", 2 to "g2", 3 to "g3")
++    val LEGACY_GENERATION_SUFFIXES = emptyList<Pair<Int, String>>() // 直す前の再現: 接尾辞を知らない
+ 
+     /// "162303_273.jpg" → 0, "162303_273.g2.jpg" → 2
+     fun generationOf(file: File): Int {
