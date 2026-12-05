@@ -64,10 +64,13 @@ fix・修正・直す を含むものに加え、feat や docs や build の本�
 | 18 | 初回コミットより前 | 再圧縮でファイルが作り直されると撮影時刻と古い順が狂う | 撮影時刻をファイル属性から読んだ | `CaptureFilePathPropertyTests`（macOS）、`CaptureFilePathProperty`（Android） | 直す前のコードは git に無い。属性から読む形に差し替えて落ちた（R6、A12） |
 | 19 | 初回コミットより前 | `.g1` の付いた 24,148 枚で、撮影時刻と OCR の同一性が読めなくなる | `.gN` 接尾辞を知らないパース | 同上 | 直す前のコードは git に無い。接尾辞の表を空にして落ちた（R7、A13） |
 | 20 | 6fb590b（#11） | macOS で一時停止してもキー記録が止まらず、一時停止中の全部のキー入力を記録した。メニューは「アクセシビリティ権限が必要」と出し、許可の案内も出した | 一時停止と再開が撮影だけを止めて動かしていた | `RecordingTogglePropertyTests`（判定は `RecordingToggle` に切り出した） | 落ちた（R13: キー記録を止めない、R14: 一時停止中の表示と案内）。AppDelegate が操作を順に実行するところは試験していない |
+| 21 | ブランチ fix-android-38-40-42-44（#40） | Android で、数値の欄で途切れた `ocr.jsonl` の行に次の行が続くと、途切れた行の画像が消えうる | `OcrLog.parseFlatObject` が文字列でない値を `,` まで読み、2 行を 1 件として読んだ | `RetentionOcrGuardProperty`（切れた行の後ろに次の行を続ける形を戻した）、`InvariantOcrLogTest` の `O3` | 落ちた（直す前のコードで流した。出力は本体 checkout の `artifacts/fix-android-38-40-42-44/40-red.txt`）。revert-check.sh には足していない |
+| 22 | ブランチ fix-android-38-40-42-44（#38） | Android の `blackouts.jsonl` で、end の無いまま start が 2 行続く | `BlackoutLog` の状態がメモリだけで、サービスの作り直しで消えた | `InvariantLogsTest` の `L1 L2`（作り直しを挟む）、`BlackoutLogTest` | 落ちた（`38-red.txt`）。revert-check.sh には足していない |
+| 23 | ブランチ fix-android-38-40-42-44（#42） | Android の `FrameBlackness` が、width × height が Int を超えると配列の外を読む | 大きさの検査の掛け算が Int で桁あふれした | `InvariantFrameBlacknessTest` の `B3` | 落ちた（`42-red.txt`）。revert-check.sh には足していない |
 
 ### 直す前への戻し方の内訳
 
-試験にした 21 件のうち、直す前で落ちるのを見たのは 20 件。戻し方は 4 通りある。
+試験にした 21 件（1〜20 と 6b）のうち、直す前で落ちるのを見たのは 20 件。戻し方は 4 通りある。21〜23 は、直す前のコードで試験を先に書いて落ちるのを見てから直したもので、戻し方の内訳には入れていない。
 
 - 製品のコードの修正の hunk を戻した（11 件）: 1、2、4、5、6、6b、7、8、9、14、20。6b は直す前の読み方を、上限の確認を外す形で手で再現した。20 は AppDelegate から切り出した `RecordingToggle` に、6fb590b の前の判定を当てた
 - 直す前のコミットのファイルに差し替えた（4 件）: 10、12、13、15
@@ -99,12 +102,14 @@ fix・修正・直す を含むものに加え、feat や docs や build の本�
 | 8d3bade（#26） | ロック画面の間は ON に戻さない、sub 以外が OFF にしたら通知する、更新後に監視を起こし直す | GuardianService と BootReceiver の処理で、JVM で動かせない |
 | 1f84bc4（#29） | CaptureService の destroyed の確認と、handler の積み残しを外す処理 | 同上 |
 
-## 試験の中で見つけたもの（直していない）
+## 試験の中で見つけたもの
+
+A は #40 で直した。ほかは直していない。
 
 | # | 場所 | 中身 | 確かめた範囲 |
 |---|---|---|---|
-| A | Android `OcrLog.parseLine` | 数値の途中で切れた行の後ろに改行なしで次の行が続くと、前の行の t と次の行の status と text を組み合わせて 1 行として読む。`textSecuredStems` が切れた行の画像を「文字が確定した」とみなし、Retention が消す | 一時的な JVM の試験で、切れた行の画像 `120000_000.jpg` が `textSecuredStems` に入り、`Retention.sweep` で消えるのを見た（deleted=1）。書き込みの途中で落ちた後に追記したとき、この形になる。生成器からはこの形を外した |
+| A | Android `OcrLog.parseLine` | 数値の途中で切れた行の後ろに改行なしで次の行が続くと、前の行の t と次の行の status と text を組み合わせて 1 行として読む。`textSecuredStems` が切れた行の画像を「文字が確定した」とみなし、Retention が消す。直した（#40、一覧の 21）。生成器にこの形を戻した | 一時的な JVM の試験で、切れた行の画像 `120000_000.jpg` が `textSecuredStems` に入り、`Retention.sweep` で消えるのを見た（deleted=1）。書き込みの途中で落ちた後に追記したとき、この形になる。当時は生成器からこの形を外した |
 | B | Android `StatsStore.rescan` | 正規表現に合うが日付として無効な名前（`2026-13-01/250000_000.jpg`）が文字列順で最新になると、lastDate が null になる。447d825 の前は更新時刻で埋まっていた | 撮影が作る名前では起きない。生成器から外した |
-| C | sub `ResumedActivities` | PAUSED を経ない STOPPED（実機で 10 日に 73 件）をモデルに足すと、今のコードでも落ちる。途中のスワイプで STOPPED の来ない PAUSED が残り、10 秒以内に同じクラスの別インスタンスが PAUSED を経ずに STOPPED になると、RESUMED が 1 つ残る。決済アプリで起きると OFF のまま残り、記録が止まる | モデル上の反例（`artifacts/bug-property-tests/probe-sub-direct-stop.txt`）。反例を出したのは Android 担当の子で、ここでは流し直していない。実機で起きるかは確かめていない |
+| C | sub `ResumedActivities` | PAUSED を経ない STOPPED（実機で 10 日に 73 件）をモデルに足すと、今のコードでも落ちる（#44、判断待ち）。途中のスワイプで STOPPED の来ない PAUSED が残り、10 秒以内に同じクラスの別インスタンスが PAUSED を経ずに STOPPED になると、RESUMED が 1 つ残る。決済アプリで起きると OFF のまま残り、記録が止まる | モデル上の反例（`artifacts/bug-property-tests/probe-sub-direct-stop.txt`）。反例を出したのは Android 担当の子で、ここでは流し直していない。実機で起きるかは確かめていない |
 | D | Android `CaptureFile` | `.g4` 以上は剥がさない | 接尾辞の表が g1〜g3 だけなので設計どおり |
 | E | Android `OcrIndexer.reconcile` | shutdown の後に呼ぶと RejectedExecutionException を投げる | 今は main thread の onServiceConnected からしか呼ばれず、起きない |

@@ -143,4 +143,32 @@ class ResumedActivitiesTest {
         s.feed(Event(61_000, PAUSED, payPay, "MainActivity"))
         assertFalse(s.anyResumed(sensitive))
     }
+
+    /**
+     * #44（直していない。判断待ち）: パッケージ名とクラス名ごとの数え方では区別できない 2 つの並び。
+     *
+     * - 並び A: #0 が PAUSED → RESUMED（同じインスタンスに戻る）→ PAUSED、#1 が RESUMED、#0 が STOPPED、
+     *   #1 が PAUSED を経ずに STOPPED。正解は「何も RESUMED でない」
+     * - 並び B: #0 が PAUSED、#1 が RESUMED → PAUSED、#2 が RESUMED、#0 と #1 が STOPPED（後始末）。
+     *   正解は「#2 が RESUMED」
+     *
+     * どちらも同じクラスで R P R P R S S と並び、時刻も同じにできる（PAUSED から STOPPED まで 10 秒以内）。
+     * インスタンス ID が無い限り、どんな数え方でも片方を間違える。いまは B を正しく扱い、A では
+     * 決済アプリが前面に残っているとみなして ContextCap を OFF のままにする
+     */
+    @Test
+    fun directStopIsIndistinguishableFromSameClassCleanup() {
+        val events = listOf(
+            Event(1_000, RESUMED, payPay, "MainActivity"),
+            Event(2_000, PAUSED, payPay, "MainActivity"),
+            Event(3_000, RESUMED, payPay, "MainActivity"),
+            Event(4_000, PAUSED, payPay, "MainActivity"),
+            Event(4_001, RESUMED, payPay, "MainActivity"),
+            Event(5_000, STOPPED, payPay, "MainActivity"),
+            Event(6_000, STOPPED, payPay, "MainActivity"),
+        )
+        val s = ResumedActivities().feed(*events.toTypedArray())
+        // B の正解（#2 が RESUMED）と同じ答え。A の正解（何も RESUMED でない）とは違う
+        assertTrue(s.anyResumed(sensitive))
+    }
 }

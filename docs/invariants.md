@@ -146,10 +146,10 @@ macOS の `Retention.swift` は同じ形のコードを読んで R6 のモデル
 | ID | 場所 | 条件 | 依存しているコード | 確かめ方 | 結果 |
 |---|---|---|---|---|---|
 | O1 | `OcrLog.append` / `parseLine` | 書いた 1 件はファイルを通しても同じ値に戻り、1 件 1 行になる | テキスト閲覧、回収後の解析 | 試験 3,000 回（制御文字、引用符、改行、かな） | 成立。契約の外で反例（対になっていないサロゲートは `?` になる） |
-| O2 | `textSecuredStems` / `indexedStems` | 書き込みが途中で切れても、削除してよいと判断した stem は「読んだ」stem に含まれる | Retention と追いつきの OCR | 試験 1,000 回（切れる位置は任意）。実データ: Android の回収分 65 日 262,780 行（JSON として読めた行） | 規約どおりの stem では成立。形式外の文字列が入る反例は実害なし |
-| O3 | `textSecuredStems` | 削除してよいのは、その stem 自身の行が status まで書けた画像だけ | Retention | 試験（下の入力）。実データの壊れた行の形を調べた | 反例 [#40](https://github.com/konaito/contextcap/issues/40) |
+| O2 | `textSecuredStems` / `indexedStems` | 書き込みが途中で切れても、削除してよいと判断した stem は「読んだ」stem に含まれる | Retention と追いつきの OCR | 試験 1,000 回（切れる位置は任意）。実データ: Android の回収分 65 日 262,780 行（JSON として読めた行） | 成立。形式外の文字列が入る反例は O3 と同じ修正で無くなった（ブランチ `fix-android-38-40-42-44`） |
+| O3 | `textSecuredStems` | 削除してよいのは、その stem 自身の行が status まで書けた画像だけ | Retention | 試験（下の入力と、切れる位置が任意の 2,000 回）。実データの壊れた行の形を調べた | 反例 [#40](https://github.com/konaito/contextcap/issues/40)。直した（ブランチ `fix-android-38-40-42-44`） |
 
-O3 の反例は `InvariantOcrLogTest` の `O3 の反例`。
+O3 の反例は次の形だった。いまは `InvariantOcrLogTest` の `O3` の 2 件が、直った形を確かめている。
 `{"t":"120000_000",…,"bytes":95` まで書いて落ちた行の後ろに、次の 1 件が改行なしで続くと、
 `parseFlatObject` は数値の欄を `,` まで読むので、2 行が 1 件として読める。
 その結果、120000_000 に次の行の status（ok）と本文が付き、Retention は 120000_000 の画像を消せる。
@@ -157,9 +157,11 @@ O3 の反例は `InvariantOcrLogTest` の `O3 の反例`。
 実データの壊れた行は 2 行で、どちらもこの形ではなかった。行頭に NUL が 1,400 字以上続き、その後に 1 件ぶんの完全な記録がある。
 その stem は後で読み直され、ファイルの末尾に正しい行がある。
 Retention が実際に画像を消すところは、cc-bugprop が JVM の試験で再現した（#34 の `tests/property/README.md`、deleted=1）。
+直し方は、文字列でない値を整数（`-?\d+`）だけ受け付け、ほかの文字が混じる行を捨てること。
+回収分の ocr.jsonl 113 日 438,797 行は、直す前と同じ件数を読めた（文字列でない値は全部整数だった）。
 
-O2 の反例は `{"t":` まで書いて落ちた場合で、`{"t":"120010_000"` が確定済みの集合に入る。
-どの画像の名前とも一致しないので、消える画像は増えない。
+O2 の反例は `{"t":` まで書いて落ちた場合で、`{"t":"120010_000"` が確定済みの集合に入っていた。
+どの画像の名前とも一致しないので、消える画像は増えなかった。O3 と同じ修正で、この行は読めない行として捨てる。
 
 ## S RemoteServer と合鍵（Android）
 
@@ -181,11 +183,11 @@ O2 の反例は `{"t":` まで書いて落ちた場合で、`{"t":"120010_000"` 
 |---|---|---|---|
 | B1 | 輝度は 0〜255 で、途中の値は Int を超えない。1 画素の画面は輝度 16 以下のときだけ情報なし | 証明。全数（Kotlin、2^24 色 × alpha 4 通り） | 成立 |
 | B2 | 画素を暗くしても「情報なし」は「情報あり」に変わらない | 試験 2,000 回。輝度の単調性は証明 | 成立 |
-| B3 | 大きさが合わない入力では例外を出さず false | 試験 2,000 回（小さい大きさ）。桁あふれは z3 で探した | 反例 [#42](https://github.com/konaito/contextcap/issues/42)。契約の外 |
+| B3 | 大きさが合わない入力では例外を出さず false | 試験 2,000 回（小さい大きさ）と 2,000 回（積が Int を超える大きさ、Kotlin）。桁あふれは z3 で探した | 反例 [#42](https://github.com/konaito/contextcap/issues/42)。契約の外。Kotlin は直した（ブランチ `fix-android-38-40-42-44`）。Swift は未修正 |
 | B4 | Swift と Kotlin の判定が同じ | コードを読み比べただけ | 未確認 |
 
 B3 の反例は、width × height が Int を超えると検査をすり抜けること。
-Kotlin は `isUninformative(IntArray(0), 65536, 65536)` で ArrayIndexOutOfBoundsException を出す。
+Kotlin は `isUninformative(IntArray(0), 65536, 65536)` で ArrayIndexOutOfBoundsException を出していた。掛け算を Long にして直した。
 Swift は `width: 1 << 32, height: 1 << 32` の掛け算でトラップしてプロセスが落ちる（`blacknessTrapsOnOverflowingSize`）。
 呼び出し側は 160px 以下に縮めてから渡し、その範囲では桁あふれしないことを証明した（`proofs.py` の B3'）。撮影の経路では起きない。
 
@@ -193,7 +195,7 @@ Swift は `width: 1 << 32, height: 1 << 32` の掛け算でトラップしてプ
 
 | ID | 場所 | 条件 | 依存しているコード | 確かめ方 | 結果 |
 |---|---|---|---|---|---|
-| L1 | `BlackoutLog`（両方） | 1 日のファイルの中で start と end が交互 | 黒い区間を復元する解析 | 試験（Kotlin 500 回、Swift 300 回）。実データ: Mac 84 日 395 行、Android の回収分 63 日 14,867 行 | 反例 [#38](https://github.com/konaito/contextcap/issues/38)。1 つのプロセスの中では成立 |
+| L1 | `BlackoutLog`（両方） | 1 日のファイルの中で start と end が交互 | 黒い区間を復元する解析 | 試験（Kotlin 500 回、Swift 300 回）。実データ: Mac 84 日 395 行、Android の回収分 63 日 14,867 行 | 反例 [#38](https://github.com/konaito/contextcap/issues/38)。1 つのプロセスの中では成立。Kotlin は直した（ブランチ `fix-android-38-40-42-44`） |
 | L3 | `AppUsageIndex.packageAt` | その時刻以前で最も新しい記録のパッケージ。同じ時刻は後に書いた方 | アプリ別の集計・一括削除・撮影除外 | 試験 3,000 回 | 成立 |
 | L4 | `GapLog` | 1 つのプロセスの中で、異常状態とそれを解く状態が交互（日をまたいだ書き直しを除く） | 離席とスリープを分ける解析 | 試験 300 回。実データ: 108 日 6,644 行 | 反例 [#41](https://github.com/konaito/contextcap/issues/41)（実データ、原因未確認） |
 | L5 | `GapLog` の文書 | 日ごとのファイルだけ見れば区間が復元できる | 同上 | 試験（下の入力）。実データ | 反例 [#37](https://github.com/konaito/contextcap/issues/37) |
@@ -201,7 +203,12 @@ Swift は `width: 1 << 32, height: 1 << 32` の掛け算でトラップしてプ
 
 L1 は、Android の実データに start が 2 行続く所が 20 か所ある（`check-data.py files` の L1 の行）。end が 2 行続く所は無い。
 `BlackoutLog` の状態はメモリにしか無く、サービスが作り直されると黒の区間の end を書かないまま start を書く。
-これで説明がつくが、作り直しが起きた時刻の記録が無いので原因は確かめていない。
+20 か所のうち 19 か所は、2 つの start の間に保存された画像（jpg か ocr.jsonl の行）があった。
+1 つのインスタンスなら、黒の後の最初の情報ある画面で end を書く（書けなければ次の撮影で書き直す）ので、
+start を書いたインスタンスとその画像を撮ったインスタンスは別だったと分かる。残りの 1 か所は間に画像が無く、2 分 17 秒の間に作り直されたとすれば説明がつく。
+作り直しのきっかけ（sub の OFF/ON、uiautomator、プロセスの終了、入れ替え）は分けられていない。
+Kotlin の `BlackoutLog` は、最初の 1 枚でその日以前で最も新しい blackouts.jsonl の最後の状態を読み、作り直さずに続いた場合と同じ行を書くようにした（ブランチ `fix-android-38-40-42-44`）。
+Swift の `BlackoutLog` は変えていないので、作り直しの後の動きは Kotlin と違う。Mac の実データには同じ形が無い。
 黒のまま日をまたいで抜けると、翌日のファイルは end で始まる（試験と、実データの Mac で 3 日）。これはコードの文書どおり。
 
 L4 は、実データに 1 か所、screens_off が screens_on の無いまま 2 回続く所がある（`check-data.py files` の L4 の行）。間に app_start は無い。
@@ -242,7 +249,7 @@ cc-bugprop（#34）の試験の中で見つかり、ここでは確かめてい�
 
 | 場所 | 中身 | 確かめた範囲 | issue |
 |---|---|---|---|
-| sub の `ResumedActivities` | PAUSED を経ない STOPPED が、途中のスワイプで残った PAUSED から 10 秒以内に来ると、RESUMED が 1 つ残る。決済アプリで起きると OFF のまま戻らず、記録が止まる | モデル上の反例。実機では未確認 | [#44](https://github.com/konaito/contextcap/issues/44) |
+| sub の `ResumedActivities` | PAUSED を経ない STOPPED が、途中のスワイプで残った PAUSED から 10 秒以内に来ると、RESUMED が 1 つ残る。決済アプリで起きると OFF のまま戻らず、記録が止まる | モデル上の反例。実機では未確認。パッケージ名とクラス名ごとの数え方では、同じイベント列で正解が違う 2 つの並びがある（`ResumedActivitiesTest.directStopIsIndistinguishableFromSameClassCleanup`）ので、直し方は判断待ち | [#44](https://github.com/konaito/contextcap/issues/44) |
 
 ## 確かめていないこと
 
@@ -266,6 +273,7 @@ ID は 47 件。結果ごとの内訳は次のとおり。
 | 未確認 | 3 | S7、B4、Y5 |
 
 反例のうち F3 と B3 は、撮影の経路では作られない入力でだけ起きる。
+反例のうち O3 と L1 は Android で直し、B3 は Kotlin だけ直した（ブランチ `fix-android-38-40-42-44`）。
 F1・F2・F4 は夏時間のある TZ でだけ起き、本人の端末（Asia/Tokyo）では起きない。
-成立に数えたもののうち D4（NUL）、O1（対のないサロゲート）、O2（形式外の stem）は、契約の外の入力でだけ破れる。
+成立に数えたもののうち D4（NUL）と O1（対のないサロゲート）は、契約の外の入力でだけ破れる。O2（形式外の stem）も同じだったが、O3 の修正で破れなくなった。
 D6 は成立だが、2 文字以下の語とは大文字小文字の扱いが違う（[#39](https://github.com/konaito/contextcap/issues/39)）。
