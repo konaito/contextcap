@@ -52,7 +52,6 @@ fix・修正・直す を含むものに加え、feat や docs や build の本�
 | 6b | 3ccd622（#10） | RemoteServer が要求行とヘッダを上限なしで読んだ（Codex Security の指摘） | `BufferedReader.readLine` は改行が来るまで溜める | `RemoteServerAuthProperty`（上限を超える要求行とヘッダは正しい合鍵でも 200 にならない） | 落ちた（A14。上限の確認を外した読み方を手で再現した） |
 | 7 | 163efe0（#13） | スリープ復帰後に Vision が壊れ、再起動まで全件 failed になった（4 日で 16,698 枚） | 失敗が続いても何もせず、reconcile も failed を読み直さなかった | `OCRFailedRowPropertyTests.reconcileRetriesFailedRows`、`OCRStuckRelaunchPropertyTests.indexerReportsStuckForFreshFailuresOnly` | 落ちた（R2、R3）。自己再起動のコマンドそのものは動かしていない |
 | 8 | 65529c1（#19、#18） | 再起動が 1 時間の制限で見送られた後、二度と再起動せず 2 時間 OCR が止まった | 知らせがしきい値に達した 1 回だけだった | `OCRStuckRelaunchPropertyTests.streakFiresOnEveryMultipleOfThreshold` ほか | 落ちた（R4） |
-| 8b | 6fb590b（#11） | macOS で一時停止してもキー記録が止まらず、一時停止中の全部のキー入力を記録した。メニューは「アクセシビリティ権限が必要」と出し、許可の案内も出した | 一時停止と再開が撮影だけを止めて動かしていた | `RecordingTogglePropertyTests`（判定は `RecordingToggle` に切り出した） | 落ちた（R13: キー記録を止めない、R14: 一時停止中の表示と案内）。AppDelegate が操作を順に実行するところは試験していない |
 | 9 | d60ef12（#22） | 分割画面の最上段の行が左右のペインで 1 行につながり、ペインの行が交互に並んだ | 破片をつなぐ判定が、境目が行の上下両方へ延びることを求めた | `OCRLayoutPaneTopPropertyTests.piecesAcrossADividerAreNeverJoined` | 落ちた（R5） |
 | 10 | e1a0c4b、2eb1c23 | skills.md と README の検索例を打つと `no such table: shots_fts` で落ちた | schema 2（#17）で shots_fts をなくした後も例が古かった | `DocumentedSQLPropertyTests.documentedSearchesFindExactlyTheFramesWithTheTerm` | 落ちた（R9、R10） |
 | 11 | 8d3bade（#26） | 決済アプリの前面で ContextCap を ON に戻し、25 時間撮影が止まった | 最後の RESUMED を前面とみなした。ホームへのスワイプを途中でやめるとランチャーの記録だけが入る | `ResumedActivitiesModelProperty`（インスタンス単位の正解と一致する） | 落ちた（A8）。当時の判定は ResumedActivities が無いので、試験の中に `LegacyLastResumedJudge` として再現した |
@@ -64,12 +63,13 @@ fix・修正・直す を含むものに加え、feat や docs や build の本�
 | 17 | 初回コミットより前 | ダークモードの画面が「情報のない画面」として捨てられる | 黒いピクセルの割合で判定した | `FrameBlacknessPropertyTests`（macOS）、`FrameBlacknessProperty`（Android） | 直す前のコードは git に無い。割合で判定する関数を再現して落ちた（R8、A11） |
 | 18 | 初回コミットより前 | 再圧縮でファイルが作り直されると撮影時刻と古い順が狂う | 撮影時刻をファイル属性から読んだ | `CaptureFilePathPropertyTests`（macOS）、`CaptureFilePathProperty`（Android） | 直す前のコードは git に無い。属性から読む形に差し替えて落ちた（R6、A12） |
 | 19 | 初回コミットより前 | `.g1` の付いた 24,148 枚で、撮影時刻と OCR の同一性が読めなくなる | `.gN` 接尾辞を知らないパース | 同上 | 直す前のコードは git に無い。接尾辞の表を空にして落ちた（R7、A13） |
+| 20 | 6fb590b（#11） | macOS で一時停止してもキー記録が止まらず、一時停止中の全部のキー入力を記録した。メニューは「アクセシビリティ権限が必要」と出し、許可の案内も出した | 一時停止と再開が撮影だけを止めて動かしていた | `RecordingTogglePropertyTests`（判定は `RecordingToggle` に切り出した） | 落ちた（R13: キー記録を止めない、R14: 一時停止中の表示と案内）。AppDelegate が操作を順に実行するところは試験していない |
 
 ### 直す前への戻し方の内訳
 
 試験にした 21 件のうち、直す前で落ちるのを見たのは 20 件。戻し方は 4 通りある。
 
-- 製品のコードの修正の hunk を戻した（11 件）: 1、2、4、5、6、6b、7、8、8b、9、14。6b は直す前の読み方を、上限の確認を外す形で手で再現した。8b は AppDelegate から切り出した `RecordingToggle` に、6fb590b の前の判定を当てた
+- 製品のコードの修正の hunk を戻した（11 件）: 1、2、4、5、6、6b、7、8、9、14、20。6b は直す前の読み方を、上限の確認を外す形で手で再現した。20 は AppDelegate から切り出した `RecordingToggle` に、6fb590b の前の判定を当てた
 - 直す前のコミットのファイルに差し替えた（4 件）: 10、12、13、15
 - 直す前の判定を試験の中に関数として再現した（1 件）: 11。当時は ResumedActivities 自体が無い
 - 履歴より前の 4 件（16〜19）は、README の記述から直す前の動きを再現した。macOS と Android の CaptureFile と FrameBlackness と OverlayPackages は製品のコードを書き換え、Android の FrameBlackness の一部は試験の中の関数を差し替えた
@@ -81,7 +81,7 @@ fix・修正・直す を含むものに加え、feat や docs や build の本�
 | コミット（PR） | 内容 | 理由 |
 |---|---|---|
 | 93f3185（#9） | Gradle の配布物の SHA-256 を固定した | ビルドの供給経路の設定で、生成する入力が無い |
-| 6fb590b（#11）のログイン項目 | 初回起動でログイン項目に勝手に登録した | 登録する関数ごと消した修正で、残っている判定が無い。一時停止の分は 8b で試験にした |
+| 6fb590b（#11）のログイン項目 | 初回起動でログイン項目に勝手に登録した | 登録する関数ごと消した修正で、残っている判定が無い。一時停止の分は 20 で試験にした |
 | 5c704a8 | README の誤記（macOS も黒画面を捨てる） | 文書の誤りで、コードの不具合ではない |
 | b24b3ea（#25）、52da561 | 署名の鍵が作り直され、端末の版に上書きできなくなった | 署名とインストールの手順。install.sh を試すには偽の adb が要り、端末を触らない決まりと合わない |
 | 36dc2bf | sub のアイコンが本体の新デザインと別物になっていた | 見た目の判断 |
