@@ -91,6 +91,9 @@ object OcrLog {
 
     private val STEM_PATTERN = Regex("""^\{"t":"([^"]+)"""")
 
+    /// `parseFlatObject` が受け付ける、文字列でない値
+    private val INTEGER = Regex("""-?\d+""")
+
     /// その日の OCR 結果を時刻順に読む。テキスト閲覧画面用で、IO スレッド専用。
     ///
     /// 同じ timeStem が複数行あることがある（実機 2026-10-15 で 696 件）。後から書いた方を残す。
@@ -124,7 +127,7 @@ object OcrLog {
         )
     }
 
-    /// `{"k":"v","n":1}` の形だけを読む。合わなければ null
+    /// `{"k":"v","n":1}` の形だけを読む。値は文字列か整数。合わなければ null
     private fun parseFlatObject(s: String): Map<String, String>? {
         val out = HashMap<String, String>()
         var i = s.indexOf('{')
@@ -151,7 +154,14 @@ object OcrLog {
                 val start = i
                 while (i < s.length && s[i] != ',' && s[i] != '}') i++
                 if (i >= s.length) return null
-                out[key] = s.substring(start, i).trim()
+                // 文字列でない値は `append` が書く整数だけ。ほかの文字が混じる行は捨てる。
+                // 数値の欄で途切れた行の後ろに次の行が改行なしで続くと（書き込み中に落ちて、
+                // 次の起動で追記した形）、`,` まで読んだ値に次の行の頭が入る。以前はこれを
+                // 受け付けていて、途切れた行の t に次の行の status と本文が付き、
+                // Retention が文字の取れていない画像を消せた（#40）
+                val value = s.substring(start, i).trim()
+                if (!INTEGER.matches(value)) return null
+                out[key] = value
             }
         }
     }

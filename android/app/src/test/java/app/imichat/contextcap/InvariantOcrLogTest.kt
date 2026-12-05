@@ -101,29 +101,72 @@ class InvariantOcrLogTest {
         }
     }
 
-    /// O2 の反例（実害なし）: `{"t":` まで書いて落ちた行に次の行が続くと、
-    /// `{"t":"120010_000"` という形式外の文字列が textSecuredStems に入る。
-    /// どの画像の stem とも一致しないので、Retention が消す画像は増えない
+    /// O2 の形式外の stem（#40 で直った）: `{"t":` まで書いて落ちた行に次の行が続くと、以前は
+    /// `{"t":"120010_000"` という形式外の文字列が textSecuredStems に入った。
+    /// 文字列でない値は整数だけを受け付けるようにしたので、この行は読めない行として捨てる
     @Test
-    fun `O2 の反例 形式外の stem が textSecuredStems に入る`() {
+    fun `O2 t の値の前で切れた行に次の行が続いても 形式外の stem は入らない`() {
         File(dir, OcrLog.FILE_NAME).writeText("""{"t":""")
         OcrLog.append(dir, OcrLog.Entry("120010_000", 0, 1, 1, 1, 1, 1, "ok", "x"))
-        assertEquals(setOf("{\"t\":\"120010_000\""), OcrLog.textSecuredStems(dir))
+        assertEquals(emptySet(), OcrLog.textSecuredStems(dir))
         assertEquals(emptySet(), OcrLog.indexedStems(dir))
+        assertEquals(emptyList(), OcrLog.readDay(dir))
     }
 
-    /// O3 の反例: 数値の欄で途切れた行に次の行が続けて書かれると、2 行が 1 件として読め、
-    /// 途切れた側の timeStem に次の行の status と本文が付く。
-    /// 途切れた側（120000_000）は status を書く前に落ちたのに「文字が確定した」扱いになり、
-    /// Retention が画像を消せる。本文は 120010_000 のもの
+    /// O3（#40）: 数値の欄で途切れた行に次の行が続けて書かれても、2 行を 1 件として読まない。
+    /// 以前は途切れた側（120000_000）に次の行の status と本文が付き、status を書く前に落ちたのに
+    /// 「文字が確定した」扱いになって、Retention が画像を消せた。
+    /// 呑み込まれた側（120010_000）は indexedStems にも入らないので、追いつきの OCR が読み直す
     @Test
-    fun `O3 の反例 途切れた行の timeStem に次の行の status と本文が付く`() {
+    fun `O3 数値の欄で途切れた行に次の行が続いても 途切れた側は文字確定にならない`() {
         val f = File(dir, OcrLog.FILE_NAME)
         f.writeText("""{"t":"120000_000","gen":0,"w":1080,"h":2400,"bytes":95""")
         OcrLog.append(dir, OcrLog.Entry("120010_000", 0, 1080, 2400, 95000, 3, 300, "ok", "next"))
-        assertTrue("120000_000" in OcrLog.textSecuredStems(dir))
-        val read = OcrLog.readDay(dir).single()
-        assertEquals("120000_000", read.timeStem)
-        assertEquals("next", read.text)
+        assertTrue("120000_000" !in OcrLog.textSecuredStems(dir))
+        assertEquals(emptyList(), OcrLog.readDay(dir))
+        assertTrue("120010_000" !in OcrLog.indexedStems(dir))
+    }
+
+    /// O3（#40）: 書いた行がどこで途切れ、その後ろに次の行が改行なしで続いても、
+    /// 文字が確定したとみなす stem と readDay が返す 1 件は、最後の `}` まで書けた行のものだけ。
+    /// stem は書くたびに変える（同じ stem の行が別にあると、どちらの行で確定したか区別できないため）
+    @Test
+    fun `O3 途切れた行に次の行が続いても 確定扱いは最後まで書けた行だけ`() = invariantProperty {
+        var tornIntoNumber = 0
+        checkAll(
+            PropTestConfig(iterations = 2_000),
+            Arb.list(Arb.bind(entries, Arb.boolean(), Arb.int(0, 10_000)) { e, torn, cut -> Triple(e, torn, cut) }, 1..8),
+        ) { raw ->
+            val writes = raw.distinctBy { it.first.timeStem }
+            val f = File(dir, OcrLog.FILE_NAME)
+            f.delete()
+            // 最後の `}` と改行まで書けて、前の行に呑み込まれていない行
+            val readable = mutableListOf<OcrLog.Entry>()
+            // 直前に途切れた行を書いたか。書いたなら、次の行は同じ行の続きになる
+            var glued = false
+            for ((e, torn, cut) in writes) {
+                val probe = Files.createTempDirectory("inv-ocrlog-probe").toFile()
+                OcrLog.append(probe, e)
+                val full = File(probe, OcrLog.FILE_NAME).readText().removeSuffix("\n")
+                probe.deleteRecursively()
+                if (!torn) {
+                    f.appendText(full + "\n")
+                    if (!glued) readable += e
+                    glued = false
+                } else {
+                    // 最後の `}` を必ず落とし、改行も書かない
+                    val kept = full.take(cut % full.length)
+                    if (kept.isEmpty()) continue
+                    f.appendText(kept)
+                    glued = true
+                    if (Regex(""""(gen|w|h|bytes|lines|ms)":-?\d*$""").containsMatchIn(kept)) tornIntoNumber++
+                }
+            }
+            val securedExpected = readable.filter { it.status == "ok" || it.status == "empty" }.map { it.timeStem }.toSet()
+            assertEquals(securedExpected, OcrLog.textSecuredStems(dir))
+            assertEquals(readable.sortedBy { it.timeStem }, OcrLog.readDay(dir))
+        }
+        // 数値の欄の途中で切れた例に届いていること（#40 の形）
+        assertTrue(tornIntoNumber > 100, "数値の欄で切れた例: $tornIntoNumber")
     }
 }
