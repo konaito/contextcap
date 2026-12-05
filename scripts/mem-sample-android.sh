@@ -11,8 +11,11 @@ set -eu
 duration=$1; interval=$2; out=$3
 PKG=app.imichat.contextcap
 
-n=$(adb devices | awk 'NR>1 && $2=="device"' | wc -l | tr -d ' ')
-[ "$n" = "1" ] || { echo "adb の端末が 1 台ではない（$n 台）" >&2; exit 2; }
+# USB と Tailscale の両方でつないでいるときは ANDROID_SERIAL で 1 台を選ぶ（adb が読む）
+if [ -z "${ANDROID_SERIAL:-}" ]; then
+  n=$(adb devices | awk 'NR>1 && $2=="device"' | wc -l | tr -d ' ')
+  [ "$n" = "1" ] || { echo "adb の端末が 1 台ではない（${n} 台）。ANDROID_SERIAL で選ぶ" >&2; exit 2; }
+fi
 
 echo "t,total_pss_kb,native_pss_kb,java_pss_kb,graphics_pss_kb,plugged" > "$out"
 start=$(date +%s)

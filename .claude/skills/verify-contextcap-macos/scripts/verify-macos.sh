@@ -79,11 +79,19 @@ launch)
     echo "clone: jpg $(find "$STATE/root" -name '*.jpg' | wc -l | tr -d ' ') 枚、backlog にした $(wc -l < "$STATE/seed.txt" | tr -d ' ') 枚（${day}）"
   fi
   echo "$APP" > "$STATE/app"
-  "$APP/Contents/MacOS/ContextCap" -CaptureRoot "$STATE/root" -OCRDatabasePath "$STATE/ocr.sqlite" \
-    > "$STATE/stdout.log" 2>&1 &
-  echo $! > "$STATE/pid"
+  # open -n で LaunchServices から起動する。シェルから直接 exec すると、画面収録とアクセシビリティの許可が
+  # 起動元のターミナル（Specter など）の分で判定され、ターミナルに許可が無いと撮影しない（2026-12-05、
+  # jpg が 1 枚も増えず、tick は権限待ちで止まっていた）。open -n なら ContextCap 自身の許可が使われる
+  open -n -g -a "$APP" --args -CaptureRoot "$STATE/root" -OCRDatabasePath "$STATE/ocr.sqlite"
+  for _ in $(seq 1 20); do
+    p=$(pgrep -f "$APP/Contents/MacOS/ContextCap -CaptureRoot $STATE/root" || true)
+    [ -n "$p" ] && break
+    sleep 0.5
+  done
+  [ -n "${p:-}" ] || { echo "FAIL: 起動したプロセスが見つからない" >&2; exit 1; }
+  echo "$p" > "$STATE/pid"
   sleep 3
-  alive || { echo "FAIL: 起動してすぐ終わった" >&2; cat "$STATE/stdout.log" >&2; exit 1; }
+  alive || { echo "FAIL: 起動してすぐ終わった（log show --predicate 'process == \"ContextCap\"' で見る）" >&2; exit 1; }
   echo "pid $(pid_of) app $APP"
   check_isolation
   ;;
