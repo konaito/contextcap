@@ -84,21 +84,25 @@ import Testing
             NSTimeZone.resetSystemTimeZone()
             let fm = FileManager.default
             let root = fm.temporaryDirectory.appendingPathComponent("contextcap-dst-\(UUID().uuidString)")
-            defer { try? fm.removeItem(at: root) }
+            // exit は defer を走らせないので、抜ける前に自分で消す
+            func finish(_ code: Int32) -> Never {
+                try? fm.removeItem(at: root)
+                exit(code)
+            }
             let edt = Date(timeIntervalSince1970: 1_793_511_000) // 01:30 EDT = 05:30Z
             let est = edt.addingTimeInterval(3600)                 // 01:30 EST = 06:30Z
             // 前提: 2 つは同じ名前になる
             guard CaptureFile.dayDirName(edt) == CaptureFile.dayDirName(est),
-                  CaptureFile.timeStem(edt) == CaptureFile.timeStem(est) else { exit(2) }
+                  CaptureFile.timeStem(edt) == CaptureFile.timeStem(est) else { finish(2) }
             let times = [edt, est, est.addingTimeInterval(0.001)]
             for d in times {
                 guard let url = CaptureFile.saveURL(root: root, date: d),
-                      !fm.fileExists(atPath: url.path) else { exit(3) }
+                      !fm.fileExists(atPath: url.path) else { finish(3) }
                 try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                guard (try? Data([0]).write(to: url)) != nil else { exit(4) }
+                guard (try? Data([0]).write(to: url)) != nil else { finish(4) }
             }
             let saved = (try? fm.subpathsOfDirectory(atPath: root.path))?.filter { $0.hasSuffix(".jpg") } ?? []
-            exit(saved.count == times.count ? 0 : 5)
+            finish(saved.count == times.count ? 0 : 5)
         }
     }
 
