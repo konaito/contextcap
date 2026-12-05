@@ -8,10 +8,10 @@
 cd macos && swift test                       # macOS（swift-testing + swift-property-based）
 cd android && ./gradlew :app:testDebugUnitTest :sub:testDebugUnitTest   # Android（kotest-property）
 ./tests/property/run.sh                      # Python（hypothesis。uv が一時環境に入れる）
-./tests/property/revert-check.sh             # macOS と Python の試験を、直す前に戻して落ちるか見る
+./tests/property/revert-check.sh             # 全部の試験を、直す前に戻して落ちるか見る（R は macOS と Python、A は Android）
 ```
 
-`revert-check.sh` は使い捨ての worktree（`~/Documents/contextcap.wt/bugprop-revert`）で1件ずつ修正の hunk を戻し、その試験だけを流す。出力は本体 checkout の `artifacts/bug-property-tests/` に残る。試験が通ってしまったら終了コードが 1 になる。Android の分は、下の表の「直す前で落ちたか」の欄に戻し方を書いた。
+`revert-check.sh` は使い捨ての worktree（`~/Documents/contextcap.wt/bugprop-revert`）で1件ずつ修正の hunk を戻し、その試験だけを流す。出力は本体 checkout の `artifacts/bug-property-tests/` に残る。試験が通ってしまったら終了コードが 1 になる。Android の戻し方は `android-reverts/<名前>.patch` に差分で置いてある。全件で約 15 分かかる（2026-12-05 に 1 回測った値）。
 
 試験は一時ディレクトリと合成データだけを使う。`~/ContextCap/`、`ocr.sqlite`、端末内の記録は開かない。
 
@@ -31,6 +31,49 @@ swift-property-based は利用者が少ない（GitHub の星 26）。swift-test
 
 ## 一覧
 
-「直す前で落ちたか」の欄の R の番号は `revert-check.sh` の番号で、出力は `artifacts/bug-property-tests/R<番号>.txt` にある。
+「直す前で落ちたか」の欄の R と A の番号は `revert-check.sh` の番号で、出力は本体 checkout の `artifacts/bug-property-tests/<番号>.txt` にある。
 
-ANDROID_TABLE_PLACEHOLDER
+### 試験にしたもの
+
+| # | コミット（PR） | 症状 | 原因 | 試験 | 直す前で落ちたか |
+|---|---|---|---|---|---|
+| 1 | 98e9ba3（#2） | macOS で OCR に失敗した画像が、保持期間を過ぎると消えた | `indexedKeys()` が failed の行も返した | `OCRFailedRowPropertyTests.retentionKeepsImagesWhoseOCRFailed` | 落ちた（R1） |
+| 2 | a3a2269（#4） | Android で容量が上限に達した後、撮影ごとに全走査が積まれ、CPU 1 コアの 82% を使い続けた | Retention が上限ちょうどまでしか消さず、次の 1 枚でまた超えた | `RetentionBudgetProperty`（上限を超えたら targetBytes まで下げる） | 落ちた（A1）。`StatsStore.recordDeletion` は直す前に無く、今のコードで rescan と一致するのを見ただけ |
+| 3 | 447d825（#4） | Android のホーム画面が裏に回っても 1 コアを使い続けた | ポーリングが lifecycle を見ていなかった。あわせて `StatsStore.rescan` と `CaptureBrowser.latest` を速くした | `StatsStoreRescanProperty`（速くした rescan が素直な実装と一致する） | 直す前でも通る（A9、速度の修正で結果は同じ）。ポーリングの lifecycle は UI なので試験にしていない |
+| 4 | 7e1f719（#4） | Android で同じ画像が二重に OCR の列に積まれた | enqueue と reconcile が同じ画像を拾った | `OcrIndexerQueueProperty`（pendingCount は異なるファイルの数） | 落ちた（A5）。試したのは enqueue 側だけ。reconcile は `android.util.Log` を通るので JVM で動かせない |
+| 5 | aa80f10（#8） | Android で OCR に失敗した画像と、`ocr.jsonl` の行が途中で切れた画像が消えうる | 削除の判定が `indexedStems`（failed と切れた行を含む）だった | `RetentionOcrGuardProperty` | 落ちた（A2）。縮めた反例は failed の行。切れた行だけの画像が直す前に消えるかは個別に見ていない |
+| 6 | 3ccd622（#10） | Android の RemoteServer が合鍵なしで全履歴を返し、同じ端末の他アプリからも読めた | 認証も接続元の確認も無かった | `RemoteServerAuthProperty`（合鍵が違えば 401、自端末なら 403） | 落ちた（A3: 認証を常に通す、A4: 自端末の確認を外す）。403 は loopback からだけ見た |
+| 7 | 163efe0（#13） | スリープ復帰後に Vision が壊れ、再起動まで全件 failed になった（4 日で 16,698 枚） | 失敗が続いても何もせず、reconcile も failed を読み直さなかった | `OCRFailedRowPropertyTests.reconcileRetriesFailedRows`、`OCRStuckRelaunchPropertyTests.indexerReportsStuckForFreshFailuresOnly` | 落ちた（R2、R3）。自己再起動のコマンドそのものは動かしていない |
+| 8 | 65529c1（#19、#18） | 再起動が 1 時間の制限で見送られた後、二度と再起動せず 2 時間 OCR が止まった | 知らせがしきい値に達した 1 回だけだった | `OCRStuckRelaunchPropertyTests.streakFiresOnEveryMultipleOfThreshold` ほか | 落ちた（R4） |
+| 9 | d60ef12（#22） | 分割画面の最上段の行が左右のペインで 1 行につながり、ペインの行が交互に並んだ | 破片をつなぐ判定が、境目が行の上下両方へ延びることを求めた | `OCRLayoutPaneTopPropertyTests.piecesAcrossADividerAreNeverJoined` | 落ちた（R5） |
+| 10 | e1a0c4b、2eb1c23 | skills.md と README の検索例を打つと `no such table: shots_fts` で落ちた | schema 2（#17）で shots_fts をなくした後も例が古かった | `DocumentedSQLPropertyTests.documentedSearchesFindExactlyTheFramesWithTheTerm` | 落ちた（R9、R10） |
+| 11 | 8d3bade（#26） | 決済アプリの前面で ContextCap を ON に戻し、25 時間撮影が止まった | 最後の RESUMED を前面とみなした。ホームへのスワイプを途中でやめるとランチャーの記録だけが入る | `ResumedActivitiesModelProperty`（インスタンス単位の正解と一致する） | 落ちた（A8）。当時の判定は ResumedActivities が無いので、試験の中に `LegacyLastResumedJudge` として再現した |
+| 12 | 3f808a5（#26） | 同じクラスの別インスタンスの入れ替わりで前面を見失った | STOPPED で一律に外した | 同上 | 落ちた（A7）。3f808a5^ の ResumedActivities に差し替えた |
+| 13 | 0154f1f（#27） | 時計アプリの数時間後の操作が数えられず、起床の時刻がずれた | 時計の直後の 1 行を時間に関係なく捨てた | `test_screentime_alarm.py` | 落ちた（R11） |
+| 14 | 1f84bc4（#29） | a11y が外された後の初期化で RejectedExecutionException になり、撮影が止まった | 終了済みのインスタンスと worker で処理を続けた | `OcrIndexerQueueProperty`（shutdown の後は例外が外に出ない） | 落ちた（A6）。CaptureService の destroyed の競合は Robolectric が無いので試験にしていない |
+| 15 | 82dce96（#31） | LP を Pages のサブパスに出すと、ルート始まりのパスが 404 になる | `/icon.svg` などルート始まりで書いていた | `test_lp_paths.py`（全ファイルを全件で検査。生成はしない） | 落ちた（R12） |
+| 16 | 初回コミットより前 | Android で前面アプリが `com.android.systemui` に張り付き、7 日分で 37% が誤帰属した | シェードとキーボードは開いたときだけイベントが来る | `OverlayPackagesProperty` | 直す前のコードは git に無い。README から直す前の動きを試験の中に再現し、それで落ちた（A10）。CaptureService の前面の決め方は試験側に同じ 1 行を書いて確かめた |
+| 17 | 初回コミットより前 | ダークモードの画面が「情報のない画面」として捨てられる | 黒いピクセルの割合で判定した | `FrameBlacknessPropertyTests`（macOS）、`FrameBlacknessProperty`（Android） | 直す前のコードは git に無い。割合で判定する関数を再現して落ちた（R8、A11） |
+| 18 | 初回コミットより前 | 再圧縮でファイルが作り直されると撮影時刻と古い順が狂う | 撮影時刻をファイル属性から読んだ | `CaptureFilePathPropertyTests`（macOS）、`CaptureFilePathProperty`（Android） | 直す前のコードは git に無い。属性から読む形に差し替えて落ちた（R6、A12） |
+| 19 | 初回コミットより前 | `.g1` の付いた 24,148 枚で、撮影時刻と OCR の同一性が読めなくなる | `.gN` 接尾辞を知らないパース | 同上 | 直す前のコードは git に無い。接尾辞の表を空にして落ちた（R7、A13） |
+
+### 試験にしなかったもの
+
+| コミット（PR） | 内容 | 理由 |
+|---|---|---|
+| 93f3185（#9） | Gradle の配布物の SHA-256 を固定した | ビルドの供給経路の設定で、生成する入力が無い |
+| 6fb590b（#11） | 一時停止でキー記録が止まらなかった。初回起動でログイン項目に勝手に登録した | 処理が AppDelegate の中にあり、試験するには切り出しが要る（製品のコードを変える） |
+| 5c704a8 | README の誤記（macOS も黒画面を捨てる） | 文書の誤りで、コードの不具合ではない |
+| b24b3ea（#25）、52da561 | 署名の鍵が作り直され、端末の版に上書きできなくなった | 署名とインストールの手順。install.sh を試すには偽の adb が要り、端末を触らない決まりと合わない |
+| 36dc2bf | sub のアイコンが本体の新デザインと別物になっていた | 見た目の判断 |
+| #17 の開発中 | OCRStore を REPLACE に戻すと落ちる | main に入る前に見つけて直したもので、壊れた版が main に無い |
+
+## 試験の中で見つけたもの（直していない）
+
+| # | 場所 | 中身 | 確かめた範囲 |
+|---|---|---|---|
+| A | Android `OcrLog.parseLine` | 数値の途中で切れた行の後ろに改行なしで次の行が続くと、前の行の t と次の行の status と text を組み合わせて 1 行として読む。`textSecuredStems` が切れた行の画像を「文字が確定した」とみなし、Retention が消しうる | parseLine の戻り値で確かめた。実際に消えるところは見ていない。生成器からはこの形を外した |
+| B | Android `StatsStore.rescan` | 正規表現に合うが日付として無効な名前（`2026-13-01/250000_000.jpg`）が文字列順で最新になると、lastDate が null になる。447d825 の前は更新時刻で埋まっていた | 撮影が作る名前では起きない。生成器から外した |
+| C | sub `ResumedActivities` | PAUSED を経ない STOPPED（実機で 10 日に 73 件）をモデルに足すと、今のコードでも落ちる。途中のスワイプで STOPPED の来ない PAUSED が残り、10 秒以内に同じクラスの別インスタンスが PAUSED を経ずに STOPPED になると、RESUMED が 1 つ残る。決済アプリで起きると OFF のまま残り、記録が止まる | モデル上の反例（`artifacts/bug-property-tests/probe-sub-direct-stop.txt`）。実機で起きるかは確かめていない |
+| D | Android `CaptureFile` | `.g4` 以上は剥がさない | 接尾辞の表が g1〜g3 だけなので設計どおり |
+| E | Android `OcrIndexer.reconcile` | shutdown の後に呼ぶと RejectedExecutionException を投げる | 今は main thread の onServiceConnected からしか呼ばれず、起きない |
