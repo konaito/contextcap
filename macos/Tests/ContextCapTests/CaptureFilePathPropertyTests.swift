@@ -52,8 +52,9 @@ private func millis(_ date: Date) -> Int { Int((date.timeIntervalSince1970 * 100
                     urls.append(url)
                 }
             }
-            let keys = OCRIndexer(databaseURL: tmp.database).indexedKeys()
-            _ = await Retention(root: tmp.captures).sweep(indexedKeys: keys)
+            // アプリと同じく、走査で見つかった jpg の日のキーだけを引く
+            let indexer = OCRIndexer(databaseURL: tmp.database)
+            _ = await Retention(root: tmp.captures).sweep(indexedKeysFor: { indexer.indexedKeys(days: $0) })
             for (url, old) in zip(urls, olds) {
                 #expect(FileManager.default.fileExists(atPath: url.path) == !old,
                         "old=\(old) \(url.lastPathComponent)")
