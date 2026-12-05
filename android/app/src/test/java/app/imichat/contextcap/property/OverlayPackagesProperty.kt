@@ -22,8 +22,8 @@ import kotlin.test.assertTrue
 
 /**
  * 前面アプリを持つのは CaptureService.onAccessibilityEvent で、Service は JVM unit test で動かせない。
- * そこで同じ 1 行（オーバーレイなら上書きしない）を試験の中に [fold] として書き、
- * OverlayPackages.isOverlay とこの fold の組で性質を確かめる。
+ * CaptureService はイベント 1 件ごとに [OverlayPackages.nextForeground] で前面を決めるので、
+ * 試験はそれをイベントの列に順に当てて性質を確かめる。
  */
 class OverlayPackagesProperty {
 
@@ -48,9 +48,9 @@ class OverlayPackagesProperty {
         0..50,
     )
 
-    /// CaptureService.onAccessibilityEvent の前面の決め方
+    /// CaptureService.onAccessibilityEvent がイベントを受けるたびに前面を更新するのと同じ順で当てる
     private fun fold(events: List<WindowEvent>, imes: Set<String>, initial: String?): String? =
-        events.fold(initial) { fg, e -> if (OverlayPackages.isOverlay(e.pkg, imes)) fg else e.pkg }
+        events.fold(initial) { fg, e -> OverlayPackages.nextForeground(fg, e.pkg, imes) }
 
     @Test
     fun `シェードやキーボードが開くイベントを混ぜても、前面は最後のアプリのまま`() = runBlocking<Unit> {
@@ -71,12 +71,4 @@ class OverlayPackagesProperty {
             assertTrue(OverlayPackages.isOverlay(OverlayPackages.SYSTEM_UI, set))
         }
     }
-
-    /**
-     * 直す前の決め方の再現（README の記述から）: 最後のイベントのパッケージ名をそのまま前面にする。
-     * fold と差し替えると上の性質が落ちることを使い捨ての worktree で確かめた。
-     */
-    @Suppress("unused")
-    private fun legacyFold(events: List<WindowEvent>, @Suppress("UNUSED_PARAMETER") imes: Set<String>, initial: String?): String? =
-        events.lastOrNull()?.pkg ?: initial
 }

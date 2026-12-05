@@ -138,6 +138,20 @@ r12() { # 82dce96: PR #16 の lp/site（ルート始まりのパスと旧ドメ�
   git -C "$WT" checkout -q e1a0c4b -- lp/site
 }
 
+r13() { # 6fb590b: 一時停止は撮影だけを止め、キー記録は止めない（再開も撮影だけ）
+  replace macos/Sources/ContextCap/RecordingToggle.swift \
+    'return [.pauseCapture, .stopKeyLog]' 'return [.pauseCapture]'
+  replace macos/Sources/ContextCap/RecordingToggle.swift \
+    'return [.startCapture, .startKeyLog]' 'return [.startCapture]'
+}
+r14() { # 6fb590b: 一時停止中もキー記録を「アクセシビリティ権限が必要」と出し、許可の案内を出す
+  replace macos/Sources/ContextCap/RecordingToggle.swift \
+    '        if captureState == .paused { return "一時停止中" }
+' ''
+  replace macos/Sources/ContextCap/RecordingToggle.swift \
+    '!keyLogActive && captureState != .paused' '!keyLogActive'
+}
+
 ONLY=("$@")
 FAILED=0
 check R1 "98e9ba3 failed の画像を Retention が消す" r1 swift_test 'retentionKeepsImagesWhoseOCRFailed'
@@ -152,6 +166,8 @@ check R9 "e1a0c4b skills.md の検索例が旧形式" r9 swift_test 'DocumentedS
 check R10 "2eb1c23 README の検索例が旧形式" r10 swift_test 'DocumentedSQLPropertyTests'
 check R11 "0154f1f 時計の後の行を何時間後でも捨てる" r11 py_test 'alarm'
 check R12 "82dce96 LP のルート始まりのパス" r12 py_test 'lp_paths'
+check R13 "6fb590b 一時停止してもキー記録が止まらない" r13 swift_test 'pauseStopsKeyLoggingAndResumeRestartsIt'
+check R14 "6fb590b 一時停止中に権限が必要と出して案内する" r14 swift_test 'pausedMenuSaysPausedAndDoesNotAskForPermission'
 
 check A1 "a3a2269 Retention が上限ちょうどまでしか消さない" "patch_revert a3a2269" gradle_test 'app *RetentionBudgetProperty'
 check A2 "aa80f10 failed・切れた行の画像を Retention が消す" "patch_revert aa80f10" gradle_test 'app *RetentionOcrGuardProperty'

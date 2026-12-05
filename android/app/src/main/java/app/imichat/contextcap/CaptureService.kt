@@ -207,10 +207,7 @@ class CaptureService : AccessibilityService() {
         // 通知シェード・キーボードなどのオーバーレイでは上書きしない。
         // 開いた時だけイベントが飛び、閉じた時は元アプリのイベントが来ないので、
         // 上書きすると systemui に張り付いたまま戻らなくなる（OverlayPackages 参照）
-        if (OverlayPackages.isOverlay(packageName, imePackages)) return
-        // ContextCap 自身も対象にする。撮ると記録が自分の画面で埋まるが、
-        // 嫌なら「アプリ別」から除外指定して止められる方が筋が通る
-        foregroundPackage = packageName
+        foregroundPackage = OverlayPackages.nextForeground(foregroundPackage, packageName, imePackages)
     }
 
     override fun onInterrupt() = Unit
