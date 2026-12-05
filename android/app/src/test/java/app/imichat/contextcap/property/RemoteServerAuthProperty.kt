@@ -89,6 +89,53 @@ class RemoteServerAuthProperty {
         }
     }
 
+    /// 3ccd622 のもう 1 つの指摘: 要求行とヘッダを上限なしで読んでいた（BufferedReader.readLine は改行まで溜める）。
+    /// 上限（1 行 8KB、64 行、合計 32KB）を超えた要求は、正しい合鍵が付いていても 200 にならない。
+    /// 上限の内側なら 200。上限を超えた要求は 400 を返して閉じるが、送り切る前に閉じられると
+    /// 接続が切れて状態行を読めないことがあるので、その場合も「200 にならなかった」として数える
+    @Test
+    fun `上限を超える要求行とヘッダは正しい合鍵でも 200 にならない`() = runBlocking<Unit> {
+        val over = Arb.bind(Arb.enum<Over>(), Arb.int(1, 3 * RemoteServer.MAX_LINE_BYTES)) { kind, extra -> kind to extra }
+        checkAll(PropTestConfig(iterations = 10), token, Arb.list(over, 3..6)) { key, cases ->
+            withServer(key, isLocalPeer = { false }) { port ->
+                for ((kind, extra) in cases) {
+                    val auth = "Authorization: Bearer $key"
+                    val (target, headers) = when (kind) {
+                        // 要求行だけで 8KB を超える
+                        Over.LINE -> "/?pad=" + "a".repeat(RemoteServer.MAX_LINE_BYTES + extra % 4096) to listOf(auth)
+                        // 1 行は小さいが 64 行を超える（Host と Authorization を含めて数える）
+                        Over.COUNT -> "/" to listOf(auth) + List(RemoteServer.MAX_HEADERS + extra % 40) { "X-Pad-$it: 1" }
+                        // 1 行は 8KB 以内、行数は 64 以内だが、合計が 32KB を超える
+                        Over.BYTES -> "/" to listOf(auth) + List(RemoteServer.MAX_HEADER_BYTES / 8000 + 1 + extra % 3) {
+                            "X-Pad-$it: " + "b".repeat(8000)
+                        }
+                    }
+                    val status = runCatching { requestWith(port, target, headers) }.getOrNull()
+                    assertNotEquals(200, status, "$kind extra=$extra で 200")
+                }
+                // 対照: 上限の内側（要求行 8KB 未満、ヘッダ 60 行）なら読める
+                val inside = listOf("Authorization: Bearer $key") + List(58) { "X-Pad-$it: 1" }
+                assertEquals(200, requestWith(port, "/?pad=" + "a".repeat(RemoteServer.MAX_LINE_BYTES - 100), inside))
+            }
+        }
+    }
+
+    private enum class Over { LINE, COUNT, BYTES }
+
+    /// ヘッダを何行でも付けて 1 要求を送り、状態行の番号を返す
+    private fun requestWith(port: Int, target: String, headers: List<String>): Int {
+        Socket("127.0.0.1", port).use { s ->
+            s.soTimeout = 5_000
+            val sb = StringBuilder("GET $target HTTP/1.1\r\nHost: x\r\n")
+            headers.forEach { sb.append(it).append("\r\n") }
+            sb.append("\r\n")
+            runCatching { s.getOutputStream().write(sb.toString().toByteArray(Charsets.ISO_8859_1)) }
+            val line = s.getInputStream().bufferedReader(Charsets.ISO_8859_1).readLine()
+                ?: error("応答が無い: ${target.take(40)}")
+            return line.split(' ')[1].toInt()
+        }
+    }
+
     /// 誤った合鍵を 1 つ作る。どの作り方でも、トリムした結果が正しい合鍵と一致しないようにする
     private fun wrongFrom(key: String, a: Attempt): String {
         val r = java.util.Random(a.seed.toLong())

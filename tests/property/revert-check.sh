@@ -157,6 +157,7 @@ check A1 "a3a2269 Retention が上限ちょうどまでしか消さない" "patc
 check A2 "aa80f10 failed・切れた行の画像を Retention が消す" "patch_revert aa80f10" gradle_test 'app *RetentionOcrGuardProperty'
 check A3 "3ccd622 RemoteServer が合鍵なしで返す" "patch_revert 3ccd622-auth" gradle_test 'app *RemoteServerAuthProperty'
 check A4 "3ccd622 RemoteServer が自端末からの接続を通す" "patch_revert 3ccd622-localpeer" gradle_test 'app *RemoteServerAuthProperty'
+check A14 "3ccd622 RemoteServer が要求行とヘッダを上限なしで読む" "patch_revert 3ccd622-limits" gradle_test 'app *RemoteServerAuthProperty'
 check A5 "7e1f719 同じ画像を二重に積む" "patch_revert 7e1f719" gradle_test 'app *OcrIndexerQueueProperty'
 check A6 "1f84bc4 shutdown 後の execute で落ちる" "patch_revert 1f84bc4" gradle_test 'app *OcrIndexerQueueProperty'
 check A7 "3f808a5 同じクラスの入れ替わりで前面を見失う" "patch_revert 3f808a5" gradle_test 'sub *ResumedActivitiesModelProperty'
