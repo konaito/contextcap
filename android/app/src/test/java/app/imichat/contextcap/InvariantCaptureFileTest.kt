@@ -3,15 +3,18 @@ package app.imichat.contextcap
 import io.kotest.property.Arb
 import io.kotest.property.PropTestConfig
 import io.kotest.property.arbitrary.int
+import io.kotest.property.arbitrary.list
 import io.kotest.property.arbitrary.long
 import io.kotest.property.checkAll
 
 import java.io.File
+import java.nio.file.Files
 import java.util.Date
 import java.util.TimeZone
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -61,6 +64,62 @@ class InvariantCaptureFileTest {
         val k1 = CaptureFile.timeStem(earlier)                 // 013000_000
         val k2 = CaptureFile.timeStem(beforeTurn)              // 012500_000
         assertTrue(earlier.before(beforeTurn) && k1 > k2)
+    }
+
+    /// F1（#35 の上書き）: 同じ基底名の画像（`.gN` を含む）が既にあれば、保存先はそれと別の空いている名前。
+    /// 名前は規約どおりで、戻すと撮影時刻から 1 秒以内の時刻になる
+    @Test
+    fun `F1 同じ名前の画像があれば保存先は別の空いている名前`() {
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
+        val d = Date(1_767_582_000_000L) // 2026-01-05 12:00:00.000 JST
+        for (variant in listOf(".jpg", ".g1.jpg", ".g2.jpg", ".g3.jpg")) {
+            val root = Files.createTempDirectory("inv-names").toFile()
+            try {
+                val dir = File(root, CaptureFile.dayDirName(d)).apply { mkdirs() }
+                File(dir, CaptureFile.timeStem(d) + variant).writeBytes(ByteArray(1))
+                val target = assertNotNull(CaptureFile.saveFile(root, d), variant)
+                assertFalse(target.exists(), "$variant → ${target.name}")
+                assertTrue(CaptureFile.baseNameOf(target) != CaptureFile.timeStem(d), "$variant → ${target.name}")
+                val back = assertNotNull(CaptureFile.captureDateOf(target), target.name)
+                assertTrue(back.time - d.time in 1..999, "$variant → ${target.name}")
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+    }
+
+    /// F1（#35 の上書き）: 夏時間の終わりの 1 時間に撮っても、先の撮影の画像を上書きしない。
+    /// 撮影の経路と同じく `saveFile` の返す先に書き、書いた枚数と残った枚数が同じになる。
+    /// 1 時間ずらした組（同じ名前になる）と、1 ms ずつ並ぶ撮影（進めた先も埋まっている）を混ぜる
+    @Test
+    fun `F1 夏時間の終わりでも撮った枚数だけ画像が残る`() = invariantProperty {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        val edt0100 = 1_793_509_200_000L // 2026-11-01 01:00 EDT = 05:00Z
+        checkAll(
+            PropTestConfig(iterations = 300),
+            Arb.list(Arb.long(0L, 3_599_999L), 1..20),
+            Arb.int(0, 3),
+        ) { offsets, burst ->
+            val root = Files.createTempDirectory("inv-names").toFile()
+            try {
+                // EDT の撮影、同じ名前になる EST の撮影、その直後に 1 ms ずつの撮影を burst 枚
+                val times = offsets.distinct().flatMap { o ->
+                    val est = edt0100 + o + 3_600_000L
+                    listOf(edt0100 + o, est) + (1..burst).map { est + it }
+                }.distinct().sorted()
+                for (t in times) {
+                    val target = assertNotNull(CaptureFile.saveFile(root, Date(t)))
+                    assertFalse(target.exists(), target.path)
+                    target.parentFile!!.mkdirs()
+                    target.writeBytes(ByteArray(1))
+                }
+                val saved = root.walkTopDown().filter { it.isFile }.toList()
+                assertEquals(times.size, saved.size)
+                for (f in saved) assertNotNull(CaptureFile.captureDateOf(f), f.path)
+            } finally {
+                root.deleteRecursively()
+            }
+        }
     }
 
     /// F3（#36 で直した）: 規約外の名前は null。macOS 側 `InvariantCaptureFileTests` と同じ表。

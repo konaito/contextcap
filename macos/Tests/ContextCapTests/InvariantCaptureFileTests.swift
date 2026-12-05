@@ -56,6 +56,52 @@ import Testing
         }
     }
 
+    /// F1（#35 の上書き）: 同じ基底名の画像（`.gN` を含む）が既にあれば、保存先はそれと別の空いている名前。
+    /// 名前は規約どおりで、戻すと撮影時刻から 1 秒以内の時刻になる。Android 側と同じ形
+    @Test func saveURLSkipsTakenNames() throws {
+        let d = Date(timeIntervalSince1970: 1_767_582_000) // 2026-01-05 03:00:00Z
+        for variant in [".jpg", ".g1.jpg", ".g2.jpg", ".g3.jpg"] {
+            let tmp = TempDir()
+            let dir = tmp.captures.appendingPathComponent(CaptureFile.dayDirName(d))
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data([0]).write(to: dir.appendingPathComponent(CaptureFile.timeStem(d) + variant))
+            let target = try #require(CaptureFile.saveURL(root: tmp.captures, date: d), "\(variant)")
+            #expect(!FileManager.default.fileExists(atPath: target.path), "\(variant) → \(target.lastPathComponent)")
+            #expect(CaptureFile.baseName(of: target) != CaptureFile.timeStem(d), "\(variant) → \(target.lastPathComponent)")
+            let back = try #require(CaptureFile.captureDate(of: target), "\(target.lastPathComponent)")
+            let ms = Int(((back.timeIntervalSince1970 - d.timeIntervalSince1970) * 1000).rounded())
+            #expect((1...999).contains(ms), "\(variant) → \(target.lastPathComponent)")
+        }
+    }
+
+    /// F1（#35 の上書き）: America/New_York の夏時間の終わり（2026-11-01）に 01:30 EDT と 01:30 EST、
+    /// その 1 ms 後を撮っても、3 枚とも残る。TZ を変えるため別のプロセスで走らせる
+    /// （CaptureFile の DateFormatter は最初に使ったときの TZ を持つ）
+    @Test func dstFallBackKeepsEveryCapture() async {
+        await #expect(processExitsWith: .success) {
+            setenv("TZ", "America/New_York", 1)
+            tzset()
+            NSTimeZone.resetSystemTimeZone()
+            let fm = FileManager.default
+            let root = fm.temporaryDirectory.appendingPathComponent("contextcap-dst-\(UUID().uuidString)")
+            defer { try? fm.removeItem(at: root) }
+            let edt = Date(timeIntervalSince1970: 1_793_511_000) // 01:30 EDT = 05:30Z
+            let est = edt.addingTimeInterval(3600)                 // 01:30 EST = 06:30Z
+            // 前提: 2 つは同じ名前になる
+            guard CaptureFile.dayDirName(edt) == CaptureFile.dayDirName(est),
+                  CaptureFile.timeStem(edt) == CaptureFile.timeStem(est) else { exit(2) }
+            let times = [edt, est, est.addingTimeInterval(0.001)]
+            for d in times {
+                guard let url = CaptureFile.saveURL(root: root, date: d),
+                      !fm.fileExists(atPath: url.path) else { exit(3) }
+                try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                guard (try? Data([0]).write(to: url)) != nil else { exit(4) }
+            }
+            let saved = (try? fm.subpathsOfDirectory(atPath: root.path))?.filter { $0.hasSuffix(".jpg") } ?? []
+            exit(saved.count == times.count ? 0 : 5)
+        }
+    }
+
     /// B3 の反例（macOS）: width × height が Int を超えると、検査の掛け算で桁あふれのトラップが起き、
     /// プロセスが落ちる。Kotlin 側は配列の外を読んで例外。呼び出し側は 160px 以下なので撮影の経路では起きない
     @Test func blacknessTrapsOnOverflowingSize() async {

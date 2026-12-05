@@ -37,6 +37,27 @@ enum CaptureFile {
         timeFormatter.string(from: date)
     }
 
+    /// 撮影時刻 date の画像を書く先（`<root>/YYYY-MM-DD/HHmmss_SSS.jpg`）。Kotlin 側 `CaptureFile.saveFile` と対。
+    /// 同じ基底名の画像（`.gN` を含む）が既にあれば、空いている名前まで 1 ms ずつ進める。
+    /// 名前は現地時刻なので、夏時間の終わりの 1 時間は同じ名前が 2 回出て、後の撮影が先の画像を上書きしていた（#35）。
+    /// OCR の同一性は (日, 基底名) なので、世代違いでも同じ基底名は使わない。撮影は直列なので、確かめてから書けば足りる。
+    /// `saveSearchLimit` 回進めても空かなければ nil
+    static func saveURL(root: URL, date: Date, fileManager: FileManager = .default) -> URL? {
+        for step in 0..<saveSearchLimit {
+            let d = date.addingTimeInterval(Double(step) / 1000)
+            let dir = root.appendingPathComponent(dayDirName(d))
+            let base = timeStem(d)
+            let taken = ([""] + legacyGenerationSuffixes.map { ".\($0.suffix)" }).contains {
+                fileManager.fileExists(atPath: dir.appendingPathComponent("\(base)\($0).jpg").path)
+            }
+            if !taken { return dir.appendingPathComponent("\(base).jpg") }
+        }
+        return nil
+    }
+
+    /// 1 ms ずつ進める回数の上限（1 秒ぶん）。撮影は 5 秒おきなので、ふつうは 1 回目で空いている
+    static let saveSearchLimit = 1000
+
     /// 過去に段階圧縮していた頃の接尾辞。**新規ファイルには付かない。**
     /// 2026-08-18 に再圧縮を廃止したが、既存アーカイブに .g1 が 24,148 枚残っており、
     /// これを読めないと撮影時刻の解釈と OCR の同一性判定が壊れる。消さないこと。
