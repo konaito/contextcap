@@ -349,8 +349,10 @@ class CaptureService : AccessibilityService() {
         // 撮れなかったことは gaps.jsonl 側に残るので、ここは黙って捨ててよい
         if (jpeg.isEmpty()) return null
 
-        val dayDir = File(captureRoot(this), CaptureFile.dayDirName(date)).apply { mkdirs() }
-        val timeStem = CaptureFile.timeStem(date)
+        val target = CaptureFile.saveFile(captureRoot(this), date)
+            ?: throw IllegalStateException("保存先の名前が空いていない")
+        val dayDir = target.parentFile!!.apply { mkdirs() }
+        val timeStem = CaptureFile.baseNameOf(target)
         val uninformative = isUninformative(jpeg)
 
         // 前面アプリは画面が黒でも残す。「何を見ていたか」は画像が無くても正解データになる
@@ -362,7 +364,6 @@ class CaptureService : AccessibilityService() {
         // 等倍でしか撮らなくなったので gen 接尾辞は付けない。
         // 既に .gN が付いたファイルを読む側は CaptureFile.LEGACY_GENERATION_SUFFIXES が面倒を見る
         val stem = timeStem
-        val target = File(dayDir, "$stem.jpg")
         // 書き込み途中のファイルを回収されないよう、一時ファイルに書いてから rename する
         val tmp = File(dayDir, "$stem.jpg.tmp")
 

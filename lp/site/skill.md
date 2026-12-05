@@ -102,12 +102,13 @@ sqlite3 -readonly ~/ContextCap-analysis/ocr.sqlite \
    where status = 'ok' and day = '2026-10-21' and base between '140000' and '143000'
    order by base"
 
-# Phrases shorter than 3 characters: scan the distinct lines, not the view
+# Phrases shorter than 3 characters: scan the distinct lines, not the view.
+# like ignores ASCII case, as the FTS5 index above does. % and _ in the phrase are wildcards
 sqlite3 -readonly ~/ContextCap-analysis/ocr.sqlite \
   "select day, base, text from shots
    where status = 'ok' and text_id in (
      select t.id from line_runs r join texts t on t.id between r.first_text and r.last_text
-     where r.line_id in (select id from lines where instr(text, '会議') > 0))
+     where r.line_id in (select id from lines where text like '%会議%'))
    order by ts desc limit 20"
 ```
 

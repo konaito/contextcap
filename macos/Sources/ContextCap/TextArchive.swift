@@ -14,7 +14,8 @@ private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.sel
 /// - **すべて自前のシリアルキューで走らせる。** 日の一覧（GROUP BY）は、行の辞書に移す前の
 ///   6.4GB の DB では冷えていると 17.8 秒かかった。移した後の 1GB では 0.14 秒（2026-10-23 実測）
 /// - 文字は 1 行ずつの辞書で持っている（`OCRStore`）。検索は辞書に張った FTS5 trigram（`lines_fts`）で引く。
-///   trigram は 3 文字未満を引けないので、2 文字以下は辞書を `instr` で走査する
+///   trigram は 3 文字未満を引けないので、2 文字以下は辞書を `LIKE` で走査する。
+///   どちらも ASCII の大文字小文字を区別しない（`OCRStore.matchingTextIDsShort`）
 final class TextArchive: @unchecked Sendable {
     struct Day: Sendable {
         /// `YYYY-MM-DD`
@@ -126,7 +127,7 @@ final class TextArchive: @unchecked Sendable {
             // 句として渡す。記号や AND/OR が FTS5 の演算子として解釈されないように
             let (ids, value) = text.count >= 3
                 ? (OCRStore.matchingTextIDs, "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\"")
-                : (OCRStore.matchingTextIDsShort, text)
+                : (OCRStore.matchingTextIDsShort, OCRStore.likeEscaped(text))
             query("""
             SELECT day, base, text_id FROM frames
             WHERE status = 'ok' AND text_id IN (\(ids))

@@ -1,7 +1,8 @@
 # 暗黙の不変条件
 
 コードが黙って前提にしている条件を並べ、1 件ずつ成り立つ証拠か破れる反例を付けた一覧。
-調べたのは 2026-12-05 の `main`（8c2f5b7）。反例は直していない。
+調べたのは 2026-12-05 の `main`（8c2f5b7）。反例はこの調査では直していない。
+F3 と、F1 のうち同じ名前の上書きは、後で PR #48 で直した。
 
 ## 結果の区分
 
@@ -14,13 +15,14 @@
 | 試験 | 実コードに対する property test（生成と縮小つき）。回数は各行に書き、回った回数も試験の中で確かめている |
 | 実データ | `~/ContextCap-analysis/ocr.sqlite` などを読むだけで数えた。件数は 2026-12-05 時点 |
 
-結果は 3 つに分けた。
+結果は 4 つに分けた。
 
 | 結果 | 意味 |
 |---|---|
 | 成立 | どの確かめ方でも破れなかった |
 | 反例 | 破れる入力を見つけた。再現の試験かコマンドを添える |
 | 未確認 | 確かめる手段を持っていない |
+| 直した | 反例を見つけた後に直した。直した PR と、直す前に落ちて直した後に通った試験を各行に書く |
 
 「契約の外」は、撮影の経路では作られない入力で破れるもの。実害の見込みは各行に書く。
 
@@ -77,25 +79,30 @@ failed と壊れた行を削除の判断に使わない件、同じ端末から�
 
 | ID | 場所 | 条件 | 依存しているコード | 確かめ方 | 結果 |
 |---|---|---|---|---|---|
-| F1 | `CaptureFile`（両方） | 名前から撮影時刻へ戻すと元の時刻（ミリ秒）になる | `Retention` の古さの判定、`frames.ts` | 試験 5,000 回（Asia/Tokyo、2020〜2040 年） | 反例 [#35](https://github.com/konaito/contextcap/issues/35)。夏時間の無い TZ では成立 |
+| F1 | `CaptureFile`（両方） | 名前から撮影時刻へ戻すと元の時刻（ミリ秒）になる | `Retention` の古さの判定、`frames.ts` | 試験 5,000 回（Asia/Tokyo、2020〜2040 年） | 反例 [#35](https://github.com/konaito/contextcap/issues/35)。夏時間の無い TZ では成立。同じ名前による上書きは直した（PR #48）。名前から片方の時刻しか戻らない点は残る |
 | F2 | `CaptureFile`（両方） | 名前の文字列順が撮影時刻の順 | `StatsStore.rescan`、`AppUsageIndex`、`CaptureBrowser`、`RemoteServer.listing` | 試験 5,000 組（Asia/Tokyo） | 反例 [#35](https://github.com/konaito/contextcap/issues/35)。夏時間の無い TZ では成立 |
-| F3 | `CaptureFile.captureDate(Of)` | 規約外の名前なら nil / null（文書の約束） | 文書だけ | 試験 5,000 回（規約どおりの名前は往復する）。規約外の名前を両方に入れて比べた | 反例 [#36](https://github.com/konaito/contextcap/issues/36)。契約の外 |
+| F3 | `CaptureFile.captureDate(Of)` | 規約外の名前なら nil / null（文書の約束） | 文書だけ | 試験 5,000 回（規約どおりの名前は往復する）。規約外の名前 19 件と規約どおりの名前 6 件の同じ表を両方に入れた。実データ 945,644 件を両方の実装に通した | 直した（PR #48、[#36](https://github.com/konaito/contextcap/issues/36)） |
 | F4 | `StatsStore.rescan` | 最古・最新が全画像の撮影時刻の最小・最大 | ホーム画面の期間の表示 | 試験 300 回（Asia/Tokyo） | 反例 [#35](https://github.com/konaito/contextcap/issues/35)。夏時間の無い TZ では成立 |
 | F5 | 実ファイル | 日付ディレクトリと画像の名前が規約どおり | F1〜F4 の全部 | 実データ: Mac 30,320 枚、Android の回収分 43,586 枚 | 成立 |
 | F6 | `frames` | `day`・`base`・`gen`・`ts` が `path` の名前と一致する（`ts` は Asia/Tokyo で読む） | `TextArchive`、`contextcap-mcp.py` の時刻 | 実データ 823,988 行 | 成立 |
 
 F1・F2・F4 は `InvariantCaptureFileTest` と `InvariantLogsTest` で再現できる。
-America/New_York の 2026-11-01 01:30 EDT と 01:30 EST は同じパスになる。
-後の撮影が先の撮影のファイルを上書きし、名前からは EST 側の時刻しか戻らない。
+America/New_York の 2026-11-01 01:30 EDT と 01:30 EST は同じ名前になり、名前からは EST 側の時刻しか戻らない。
+PR #48 の前は、後の撮影が先の撮影のファイルを上書きしていた。
+いまは保存先を `CaptureFile.saveURL` / `saveFile` で決め、同じ基底名の画像（`.gN` を含む）があれば空いている名前まで 1 ms ずつ進める。
+この部分は `saveURLSkipsTakenNames`・`dstFallBackKeepsEveryCapture`（Swift）と `F1 同じ名前の画像があれば保存先は別の空いている名前`・`F1 夏時間の終わりでも撮った枚数だけ画像が残る`（Kotlin）で確かめている。
+名前の順と時刻の順のずれ（F2・F4）と、名前から片方の時刻しか戻らない点は、名前の形式を変えないと直らないので残した。
 文字列順では 01:30 EDT の撮影が 01:25 EST の撮影より後になる。
 StatsStore は文字列順で最古を選ぶので、01:50 EDT と 01:20 EST の 2 枚があると後の撮影を最古と出す。
 本人の端末は Asia/Tokyo で夏時間が無い。配布版を夏時間のある地域で使う人と、旅行で TZ が変わったときに当たる。
 TZ が変わった場合は試していない（未確認）。
 
-F3 は、両方とも `2026-1-5/120000_000.jpg` を受け付ける（`2026-01-05` と読む）。
-末尾に余分な文字がある `120000_000x.jpg` は、Kotlin だけが受け付け（`SimpleDateFormat.parse` は読めた所で止まる）、Swift は nil を返す。
-2 つの実装が食い違うのはこの点で、`captureDateRejectsTrailingCharacters` と `InvariantCaptureFileTest` に入れた。
-アプリは `dayDirName` と `timeStem` で桁をそろえた名前しか作らないので、撮影の経路では起きない。
+F3 は、PR #48 の前は両方とも `2026-1-5/120000_000.jpg` を受け付けた（`2026-01-05` と読む）。
+末尾に余分な文字がある `120000_000x.jpg` は Kotlin だけが受け付け（`SimpleDateFormat.parse` は読めた所で止まる）、全角の数字は Swift だけが受け付けた。
+いまは両方とも、日付ディレクトリ名を `YYYY-MM-DD`、基底名を `HHmmss_SSS`（ASCII の数字だけ）の形で照合してからパースする。
+試験は `captureDateRejectsNonCanonicalNames`（Swift）と `F3 規約外の名前は null`（Kotlin）で、同じ表を見る。
+直した後の実装に、Mac の撮影ルート 30,899 枚、`ocr.sqlite` の `frames.path` 825,500 件（`.g1` 24,274 件を含む）、Android の回収分 44,393 枚、回収時の端末の一覧 44,852 件を通し、両方とも nil / null は 0 件だった（2026-12-05）。
+アプリは `dayDirName` と `timeStem` で桁をそろえた名前しか作らないので、撮影の経路では起きていなかった。
 
 ## D ocr.sqlite（schema 2）
 
@@ -108,7 +115,7 @@ F3 は、両方とも `2026-1-5/120000_000.jpg` を受け付ける（`2026-01-05
 | D3 | 範囲は first ≤ last で、同じ行の範囲は重ならない | `internText` の「最新の範囲 1 つだけを延ばす」 | 試験 150 回。実データ 15,189,749 範囲 | 成立 |
 | D4 | `lines.text` と `texts.line_ids` に重複が無い。`texts.id` は 1 から隙間なく連番。行は改行を含まない | `internLine`・`internText` の引き当て、D1 の帰納 | 試験 150 回。実データ（lines 5,323,190、texts 584,997） | 成立。契約の外で反例（NUL） |
 | D5 | `shots.text` は書いた本文を返す。`text_id` が NULL ⇔ 本文が空。ok なら text_id あり、ok 以外は NULL、empty は lines = 0 | `shots` ビュー、`TextArchive` | 試験 150 回。実データ 823,988 行 | 成立 |
-| D6 | 3 文字以上の語の検索は、行を大文字小文字を無視して部分一致で探した結果と同じ | 検索全般（「旧形式と同じ結果」の約束） | 試験 150 回 × 7 語。実データ: 実在の行から切り出した 40 語 × 全行 | 成立。2 文字以下とは大文字小文字の扱いが違う [#39](https://github.com/konaito/contextcap/issues/39) |
+| D6 | 3 文字以上の語の検索は、行を大文字小文字を無視して部分一致で探した結果と同じ | 検索全般（「旧形式と同じ結果」の約束） | 試験 150 回 × 12 語（3 文字以上 7 語、2 文字以下 5 語は #49 で足した）。実データ: 実在の行から切り出した 40 語 × 全行（3 文字以上だけ） | 成立。2 文字以下とは大文字小文字の扱いが違う [#39](https://github.com/konaito/contextcap/issues/39)。直した（[#49](https://github.com/konaito/contextcap/pull/49)、ASCII だけ） |
 | D7 | `lines.key`・`texts.key` は本文の SHA-256 の先頭 8 バイトを big-endian の符号付き整数にした値（Swift と `ocr-compact.py` で同じ） | 辞書の引き当て、移行 | 証明（畳み込み = 8 バイトの連結）。実データ: lines 全行、texts 2 万件を無作為抽出 | 成立 |
 | D8 | 参照が切れていない（frames → texts、texts の各要素 → lines、line_runs → lines と texts の id の範囲、lines_fts の文書数 = lines） | `shots` ビュー、検索 | 実データ（要素 70,761,145 個） | 成立 |
 | D9 | `frames.lines` = 本文の空でない行の数（空行はまとまりの区切り） | 行数の集計 | 試験（Y2）。実データ: ok の 787,493 行 | 成立 |
@@ -125,8 +132,11 @@ D4 の反例は `InvariantOCRStoreTests.nulInLineBreaksDictionaryUniqueness`。
 その後に `a` を書くと key が違うので別の行になり、`lines` に同じ text の行が 2 つできる。本文も往復しない。
 Vision の出力に NUL は出ないので、撮影の経路では起きない。
 
-D6 の補足は `shortAndLongQueriesFoldCaseDifferently`。3 文字以上は FTS5 の trigram（大文字小文字を区別しない）、
-2 文字以下は `instr`（区別する）で引く。`ABC` だけの画面は `abc` では当たり、`ab` では当たらない。
+D6 の補足（[#39](https://github.com/konaito/contextcap/issues/39)）。3 文字以上は FTS5 の trigram（大文字小文字を区別しない）、
+2 文字以下は `instr`（区別する）で引いていた。`ABC` だけの画面は `abc` では当たり、`ab` では当たらなかった。
+[#49](https://github.com/konaito/contextcap/pull/49) で 2 文字以下を `LIKE` の走査に変え、ASCII の大文字小文字を区別しない方にそろえた
+（`shortAndLongQueriesFoldAsciiCaseAlike`、`scripts/invariants/test_mcp_search_case.py`）。
+`LIKE` は ASCII しか畳まないので、Ä、ギリシャ文字、全角の英字の大文字小文字は 2 文字以下でだけ区別が残る（`shortQueriesStillDistinguishNonAsciiCase`）。
 
 ## R Retention
 
@@ -183,12 +193,12 @@ O2 の反例は `{"t":` まで書いて落ちた場合で、`{"t":"120010_000"` 
 |---|---|---|---|
 | B1 | 輝度は 0〜255 で、途中の値は Int を超えない。1 画素の画面は輝度 16 以下のときだけ情報なし | 証明。全数（Kotlin、2^24 色 × alpha 4 通り） | 成立 |
 | B2 | 画素を暗くしても「情報なし」は「情報あり」に変わらない | 試験 2,000 回。輝度の単調性は証明 | 成立 |
-| B3 | 大きさが合わない入力では例外を出さず false | 試験 2,000 回（小さい大きさ）と 2,000 回（積が Int を超える大きさ、Kotlin）。桁あふれは z3 で探した | 反例 [#42](https://github.com/konaito/contextcap/issues/42)。契約の外。Kotlin は直した（ブランチ `fix-android-38-40-42-44`）。Swift は未修正 |
+| B3 | 大きさが合わない入力では例外を出さず false | 試験 2,000 回（小さい大きさ）と、積が Int を超える大きさ（Kotlin 2,000 回、Swift 500 回）。桁あふれは z3 で探した | 反例 [#42](https://github.com/konaito/contextcap/issues/42)。契約の外。両方直した（ブランチ `fix-android-38-40-42-44`） |
 | B4 | Swift と Kotlin の判定が同じ | コードを読み比べただけ | 未確認 |
 
 B3 の反例は、width × height が Int を超えると検査をすり抜けること。
 Kotlin は `isUninformative(IntArray(0), 65536, 65536)` で ArrayIndexOutOfBoundsException を出していた。掛け算を Long にして直した。
-Swift は `width: 1 << 32, height: 1 << 32` の掛け算でトラップしてプロセスが落ちる（`blacknessTrapsOnOverflowingSize`）。
+Swift は `width: 1 << 32, height: 1 << 32` の掛け算でトラップしてプロセスが落ちていた。`multipliedReportingOverflow` で掛け、桁あふれなら false にして直した（`blacknessDoesNotTrapOnOverflowingSize` が別プロセスで確かめる）。
 呼び出し側は 160px 以下に縮めてから渡し、その範囲では桁あふれしないことを証明した（`proofs.py` の B3'）。撮影の経路では起きない。
 
 ## L 変化点のログ
@@ -197,8 +207,8 @@ Swift は `width: 1 << 32, height: 1 << 32` の掛け算でトラップしてプ
 |---|---|---|---|---|---|
 | L1 | `BlackoutLog`（両方） | 1 日のファイルの中で start と end が交互 | 黒い区間を復元する解析 | 試験（Kotlin 500 回、Swift 300 回）。実データ: Mac 84 日 395 行、Android の回収分 63 日 14,867 行 | 反例 [#38](https://github.com/konaito/contextcap/issues/38)。1 つのプロセスの中では成立。Kotlin は直した（ブランチ `fix-android-38-40-42-44`） |
 | L3 | `AppUsageIndex.packageAt` | その時刻以前で最も新しい記録のパッケージ。同じ時刻は後に書いた方 | アプリ別の集計・一括削除・撮影除外 | 試験 3,000 回 | 成立 |
-| L4 | `GapLog` | 1 つのプロセスの中で、異常状態とそれを解く状態が交互（日をまたいだ書き直しを除く） | 離席とスリープを分ける解析 | 試験 300 回。実データ: 108 日 6,644 行 | 反例 [#41](https://github.com/konaito/contextcap/issues/41)（実データ、原因未確認） |
-| L5 | `GapLog` の文書 | 日ごとのファイルだけ見れば区間が復元できる | 同上 | 試験（下の入力）。実データ | 反例 [#37](https://github.com/konaito/contextcap/issues/37) |
+| L4 | `GapLog` | 1 つのプロセスの中で、異常状態とそれを解く状態が交互（日をまたいだ書き直しを除く） | 離席とスリープを分ける解析 | 試験 300 回。実データ: 108 日 6,644 行 | 反例 [#41](https://github.com/konaito/contextcap/issues/41)（実データ、原因未確認）。直した（[#49](https://github.com/konaito/contextcap/pull/49)） |
+| L5 | `GapLog` の文書 | 日ごとのファイルだけ見れば区間が復元できる | 同上 | 試験（下の入力）。実データ | 反例 [#37](https://github.com/konaito/contextcap/issues/37)。直した（[#49](https://github.com/konaito/contextcap/pull/49)、何も書かない日のファイルは作らない） |
 | L6 | `apps.jsonl`（Android） | 追記の順に `t` が増える | なし（AppUsageIndex は並べ直す） | 実データ: 64 日 24,693 行 | 成立 |
 
 L1 は、Android の実データに start が 2 行続く所が 20 か所ある（`check-data.py files` の L1 の行）。end が 2 行続く所は無い。
@@ -214,11 +224,17 @@ Swift の `BlackoutLog` は変えていないので、作り直しの後の動�
 L4 は、実データに 1 か所、screens_off が screens_on の無いまま 2 回続く所がある（`check-data.py files` の L4 の行）。間に app_start は無い。
 `GapLog.record` は状態を先に進めてから書き、書き込みの失敗を見ない（`BlackoutLog` は成功したときだけ状態を進める）。
 screens_on の書き込みが失敗すればこの形になるが、確かめていない。
+[#49](https://github.com/konaito/contextcap/pull/49) で、書けたときだけ状態を進める形にした（`gapStateDoesNotAdvanceWhenWriteFails`、
+書き込みの失敗を差し込む `gapDayFilesAreSelfContainedEvenWhenWritesFail`）。実データの 1 か所は直す前のアプリが書いた分なので残る。
 
-L5 の反例は `gapDayFileIsNotSelfContained`。画面ロックのまま日をまたぎ、翌日最初の書き込みが解錠だと、
-翌日のファイルは locked の無い unlocked で始まる。同時に続いていた capture_failed は、0 時ではなく解錠の時刻に
-"carried over" として書かれる。実データでは、日のファイルの中に始まりの無い解く行が 54 行、
+L5 の反例は、画面ロックのまま日をまたぎ、翌日最初の書き込みが解錠だと、
+翌日のファイルは locked の無い unlocked で始まること。同時に続いていた capture_failed は、0 時ではなく解錠の時刻に
+"carried over" として書かれた。実データでは、日のファイルの中に始まりの無い解く行が 54 行、
 0 時 5 分より後に書かれた "carried over" が 93 行あった。
+[#49](https://github.com/konaito/contextcap/pull/49) で、日付が変わったら続いている異常状態をその日の 0 時の時刻で先頭に書く形にした
+（`gapDayFileStartsWithCarriedStatesAtMidnight`、`gapDayFilesAreSelfContainedEvenWhenWritesFail`）。
+何も書かない日（丸 1 日スリープした日など）のファイルは作らず、書き直しは次に書く日の 0 時に付く（`gapSkippedDayHasNoFile`）。
+空の日にもファイルを作るかは決めていない。実データの 54 行と 93 行は直す前のアプリが書いた分なので残る。
 
 ## Y OCRLayout（macOS）
 
@@ -269,11 +285,12 @@ ID は 47 件。結果ごとの内訳は次のとおり。
 | 結果 | 件数 | ID |
 |---|---|---|
 | 成立 | 35 | F5、F6、D1〜D10、R1〜R6、O1、O2、S1〜S6、B1、B2、L3、L6、Y1〜Y4、M1、M2 |
-| 反例 | 9 | F1、F2、F3、F4、O3、B3、L1、L4、L5 |
+| 反例 | 8 | F1、F2、F4、O3、B3、L1、L4、L5 |
 | 未確認 | 3 | S7、B4、Y5 |
+| 直した | 1 | F3（PR #48） |
 
-反例のうち F3 と B3 は、撮影の経路では作られない入力でだけ起きる。
-反例のうち O3 と L1 は Android で直し、B3 は Kotlin だけ直した（ブランチ `fix-android-38-40-42-44`）。
-F1・F2・F4 は夏時間のある TZ でだけ起き、本人の端末（Asia/Tokyo）では起きない。
+反例のうち B3 は、撮影の経路では作られない入力でだけ起きる。
+反例のうち O3、L1（Android）と B3（Kotlin と Swift）は直した（ブランチ `fix-android-38-40-42-44`）。
+F1・F2・F4 は夏時間のある TZ でだけ起き、本人の端末（Asia/Tokyo）では起きない。F1 のうち上書きは PR #48 で直した。
 成立に数えたもののうち D4（NUL）と O1（対のないサロゲート）は、契約の外の入力でだけ破れる。O2（形式外の stem）も同じだったが、O3 の修正で破れなくなった。
 D6 は成立だが、2 文字以下の語とは大文字小文字の扱いが違う（[#39](https://github.com/konaito/contextcap/issues/39)）。

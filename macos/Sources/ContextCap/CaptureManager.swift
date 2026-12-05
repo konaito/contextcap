@@ -152,9 +152,15 @@ final class CaptureManager {
             )
         }
 
-        let dayDir = stats.rootDirectory.appendingPathComponent(CaptureFile.dayDirName(date))
+        guard let fileURL = CaptureFile.saveURL(root: stats.rootDirectory, date: date) else {
+            throw NSError(
+                domain: "ContextCap", code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "保存先の名前が空いていない"]
+            )
+        }
+        let dayDir = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dayDir, withIntermediateDirectories: true)
-        let timeStem = CaptureFile.timeStem(date)
+        let timeStem = CaptureFile.baseName(of: fileURL)
 
         let uninformative = Self.isUninformative(jpeg: data)
         blackoutLog.record(dayDir: dayDir, date: date, stem: timeStem, uninformative: uninformative)
@@ -163,7 +169,6 @@ final class CaptureManager {
 
         // 等倍でしか撮らなくなったので gen 接尾辞は付けない。
         // 既存アーカイブの .g1 を読む側は CaptureFile.legacyGenerationSuffixes が面倒を見る
-        let fileURL = dayDir.appendingPathComponent("\(timeStem).jpg")
         try data.write(to: fileURL, options: .atomic)
         return (fileURL, Int64(data.count))
     }

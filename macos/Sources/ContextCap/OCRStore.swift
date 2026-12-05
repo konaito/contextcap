@@ -78,11 +78,21 @@ final class OCRStore {
     WHERE r.line_id IN (SELECT rowid FROM lines_fts WHERE lines_fts MATCH ?)
     """
 
-    /// trigram は 3 文字未満を引けないので、辞書を `instr` で走査する
+    /// trigram は 3 文字未満を引けないので、辞書を `LIKE` で走査する。`?` は `likeEscaped` を通した語。
+    /// `LIKE` は trigram と同じく大文字小文字を区別しない（#39。以前の `instr` は区別していた）。
+    /// `LIKE` が畳むのは ASCII だけなので、Ä や全角の英字の大文字小文字は 2 文字以下でだけ区別が残る。
+    /// `instr(lower(text), lower(?))` でも同じ結果になるが、535 万行の走査が 0.8 秒 → 1.3 秒に延びた（`LIKE` は 0.8 秒）
     static let matchingTextIDsShort = """
     SELECT t.id FROM line_runs r JOIN texts t ON t.id BETWEEN r.first_text AND r.last_text
-    WHERE r.line_id IN (SELECT id FROM lines WHERE instr(text, ?) > 0)
+    WHERE r.line_id IN (SELECT id FROM lines WHERE text LIKE '%' || ? || '%' ESCAPE '\\')
     """
+
+    /// `matchingTextIDsShort` に渡す語。`%`・`_`・`\` を文字どおりに引くため `\` を前に付ける
+    static func likeEscaped(_ word: String) -> String {
+        word.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+    }
 
     /// 本文 1 つを組み立て直す。`?` は texts.id
     static let textByID = """

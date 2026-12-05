@@ -15,8 +15,9 @@ import Foundation
 /// 推測するしかない。実際にはスリープだったのか離席だったのか判定できない。
 ///
 /// `blackouts.jsonl` と同じく変化点方式で、状態が変わった瞬間だけ 1 行書く。
-/// 日付をまたいで異常状態が続いていたら、翌日のファイルの先頭にも同じ状態を書き直す
-/// （日ごとのファイルだけ見れば区間が復元できるようにするため）。
+/// 日付をまたいで異常状態が続いていたら、翌日のファイルの先頭にも同じ状態を、その日の 0 時の時刻と
+/// `"reason":"carried over"` で書き直す（日ごとのファイルだけ見れば区間が復元できるようにするため）。
+/// 書き直すのは、その日に最初に何かを書くとき。何も書かない日（丸 1 日スリープした日など）のファイルは作らない。
 ///
 /// **Android には対応物が無い。**`{"t":...,"state":...}` の形だけ `blackouts.jsonl` と
 /// 揃えてあるが、状態名は macOS 固有。Android 側の契約には手を入れていない。
@@ -57,6 +58,8 @@ final class GapLog {
     }
 
     private let root: URL
+    /// 1 行（または複数行）を追記して、書けたかを返す。試験は失敗を差し込むために差し替える
+    private let append: (String, URL) -> Bool
     private var lastDay: String?
     /// 継続中の異常状態。日付をまたぐ時に書き直す
     private var active: Set<State> = []
@@ -68,39 +71,55 @@ final class GapLog {
         return f
     }()
 
-    init(root: URL) {
+    init(root: URL, append: @escaping (String, URL) -> Bool = { JSONLWriter.append($0, to: $1) }) {
         self.root = root
+        self.append = append
     }
 
     // MARK: - 記録
 
     /// 状態変化を 1 行書く。同じ状態の繰り返しは書かない。
+    ///
+    /// **書けたときだけ状態を進める**（`BlackoutLog` と同じ）。先に進めると、解く行の書き込みに
+    /// 失敗したあと同じ異常状態がもう一度書かれ、2 回続いて記録される（#41）。
     func record(_ state: State, reason: String? = nil, at date: Date = Date()) {
-        // 継続中でない状態の解消は書かない（起動直後に unlocked を書かない）
-        if let target = State.allGapStates.first(where: { $0.resolvedBy == state }) {
-            guard active.contains(target) else { return }
-            active.remove(target)
-        } else if state.isGap {
-            guard !active.contains(state) else { return }
-            active.insert(state)
-        }
-
         let day = dayFormatter.string(from: date)
         let dayDir = root.appendingPathComponent(day)
-        try? FileManager.default.createDirectory(at: dayDir, withIntermediateDirectories: true)
+        let file = dayDir.appendingPathComponent(Self.fileName)
 
-        // 日付が変わったら、継続中の異常状態をその日の先頭に書き直す
+        // 日付が変わったら、続いている異常状態をその日の 0 時の時刻で先頭に書き直す（#37）。
+        // 解く状態や、続いている状態の繰り返し（撮影のたびの capture_failed）が来た時も先に書くので、
+        // 状態の判定より前に置く。書き直しは 1 回の追記にまとめ、書けなければ何も進めずに次の呼び出しでやり直す
         if let previous = lastDay, previous != day {
-            for carried in active where carried != state {
-                write(carried, reason: "carried over", at: date, dayDir: dayDir)
+            if !active.isEmpty {
+                try? FileManager.default.createDirectory(at: dayDir, withIntermediateDirectories: true)
+                let midnight = Calendar.current.startOfDay(for: date)
+                let carried = State.allGapStates.filter(active.contains)
+                    .compactMap { line($0, reason: "carried over", at: midnight) }
+                    .joined()
+                guard append(carried, file) else { return }
             }
+            lastDay = day
         }
-        lastDay = day
 
-        write(state, reason: reason, at: date, dayDir: dayDir)
+        // 継続中でない状態の解消は書かない（起動直後に unlocked を書かない）
+        var next = active
+        if let target = State.allGapStates.first(where: { $0.resolvedBy == state }) {
+            guard next.contains(target) else { return }
+            next.remove(target)
+        } else if state.isGap {
+            guard !next.contains(state) else { return }
+            next.insert(state)
+        }
+
+        try? FileManager.default.createDirectory(at: dayDir, withIntermediateDirectories: true)
+        guard let text = line(state, reason: reason, at: date), append(text, file) else { return }
+        active = next
+        lastDay = day
     }
 
-    private func write(_ state: State, reason: String?, at date: Date, dayDir: URL) {
+    /// 1 行分の JSON（改行つき）
+    private func line(_ state: State, reason: String?, at date: Date) -> String? {
         var object: [String: Any] = [
             "t": CaptureFile.timeStem(date),
             "state": state.rawValue,
@@ -108,8 +127,8 @@ final class GapLog {
         // reason は OS 由来の自由文字列。引用符や改行が混ざるので手組みしない
         if let reason, !reason.isEmpty { object["reason"] = reason }
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
-              let json = String(data: data, encoding: .utf8) else { return }
-        JSONLWriter.append(json + "\n", to: dayDir.appendingPathComponent(Self.fileName))
+              let json = String(data: data, encoding: .utf8) else { return nil }
+        return json + "\n"
     }
 
     // MARK: - OS 通知の購読
