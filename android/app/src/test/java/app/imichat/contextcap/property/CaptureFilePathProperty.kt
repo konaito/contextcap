@@ -51,22 +51,27 @@ class CaptureFilePathProperty {
             val unique = raw.distinctBy { it.offset }
             val shots = Fixtures.distinctShots(base.at, unique.map { it.offset })
             Fixtures.withTempRoot { root ->
-                // 更新時刻は撮影時刻の逆順にする（新しく撮ったものほど古い更新時刻）
+                val now = shots.maxOf { it.epochMillis } + 3_600_000L
+                // 更新時刻は撮影時刻の逆順にする（新しく撮ったものほど古い更新時刻）。
+                // どれも保持期間（14 日）の内側に置き、容量だけで消える形にする
                 val byTime = unique.zip(shots).sortedBy { it.second.epochMillis }
                 val files = byTime.mapIndexed { i, (spec, shot) ->
                     val f = Fixtures.writeJpg(root, shot, 100, spec.gen)
-                    f.setLastModified(1_000_000_000_000L - i * 60_000L)
+                    f.setLastModified(now - 60_000L - i * 60_000L)
                     Fixtures.markSecured(root, shot)
                     shot to f
                 }
                 val total = files.size * 100L
                 val budget = (total * keepPercent / 100).coerceIn(1, total - 1)
-                val now = shots.maxOf { it.epochMillis } + 3_600_000L
+                val target = budget / 10 * Retention.LOW_WATERMARK_TENTHS
                 Retention(root, budgetBytes = budget, now = { now }).sweep()
 
                 val deleted = files.filter { !it.second.isFile }.map { it.first.epochMillis }
                 val kept = files.filter { it.second.isFile }.map { it.first.epochMillis }
                 assertTrue(deleted.isNotEmpty(), "上限を超えているのに 1 枚も消えない（.gN の画像を OCR 済みと読めていない可能性）")
+                // 全部 OCR 済みで 1 枚 100 バイトなので、target 以下になる最小の枚数だけ消える
+                val expectedDeleted = ((total - target + 99) / 100).toInt()
+                assertEquals(expectedDeleted, deleted.size, "消した枚数（total=$total budget=$budget target=$target）")
                 val newestDeleted = deleted.max()
                 assertTrue(kept.all { it > newestDeleted }, "パスの日時で古いものより新しいものを先に消した")
             }
