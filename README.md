@@ -256,7 +256,6 @@ Android の文字は対象外で、端末の `RemoteServer` から読む。
   なぜ MediaProjection ではなく AccessibilityService を使うのか
 - [`docs/android-ui-design.md`](./docs/android-ui-design.md) — Android 版の画面設計
   （設定画面ではなく観測ダッシュボードとして組む、という判断）
-- [`docs/android-plan.md`](./docs/android-plan.md) — Android 版の実装計画
 
 ## プライバシー上の性質
 
