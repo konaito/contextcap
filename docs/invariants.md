@@ -156,6 +156,7 @@ O3 の反例は `InvariantOcrLogTest` の `O3 の反例`。
 120000_000 の本文は記録されていないので、その画面の文字は残らない。
 実データの壊れた行は 2 行で、どちらもこの形ではなかった。行頭に NUL が 1,400 字以上続き、その後に 1 件ぶんの完全な記録がある。
 その stem は後で読み直され、ファイルの末尾に正しい行がある。
+Retention が実際に画像を消すところは、cc-bugprop が JVM の試験で再現した（#34 の `tests/property/README.md`、deleted=1）。
 
 O2 の反例は `{"t":` まで書いて落ちた場合で、`{"t":"120010_000"` が確定済みの集合に入る。
 どの画像の名前とも一致しないので、消える画像は増えない。
@@ -234,6 +235,14 @@ L5 の反例は `gapDayFileIsNotSelfContained`。画面ロックのまま日を�
 | M2 | status・search・timeline は DB を変えない | 試験（空の DB） | 成立 |
 
 `ATTACH` は通る。ocr.sqlite への書き込みではなく、ツールは生の SQL を受け取らないので、反例には数えない。
+
+## ほかの PR で見つかったもの
+
+cc-bugprop（#34）の試験の中で見つかり、ここでは確かめていないもの。
+
+| 場所 | 中身 | 確かめた範囲 | issue |
+|---|---|---|---|
+| sub の `ResumedActivities` | PAUSED を経ない STOPPED が、途中のスワイプで残った PAUSED から 10 秒以内に来ると、RESUMED が 1 つ残る。決済アプリで起きると OFF のまま戻らず、記録が止まる | モデル上の反例。実機では未確認 | [#44](https://github.com/konaito/contextcap/issues/44) |
 
 ## 確かめていないこと
 
