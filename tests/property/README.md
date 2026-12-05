@@ -64,9 +64,9 @@ fix・修正・直す を含むものに加え、feat や docs や build の本�
 | 18 | 初回コミットより前 | 再圧縮でファイルが作り直されると撮影時刻と古い順が狂う | 撮影時刻をファイル属性から読んだ | `CaptureFilePathPropertyTests`（macOS）、`CaptureFilePathProperty`（Android） | 直す前のコードは git に無い。属性から読む形に差し替えて落ちた（R6、A12） |
 | 19 | 初回コミットより前 | `.g1` の付いた 24,148 枚で、撮影時刻と OCR の同一性が読めなくなる | `.gN` 接尾辞を知らないパース | 同上 | 直す前のコードは git に無い。接尾辞の表を空にして落ちた（R7、A13） |
 | 20 | 6fb590b（#11） | macOS で一時停止してもキー記録が止まらず、一時停止中の全部のキー入力を記録した。メニューは「アクセシビリティ権限が必要」と出し、許可の案内も出した | 一時停止と再開が撮影だけを止めて動かしていた | `RecordingTogglePropertyTests`（判定は `RecordingToggle` に切り出した） | 落ちた（R13: キー記録を止めない、R14: 一時停止中の表示と案内）。AppDelegate が操作を順に実行するところは試験していない |
-| 21 | ブランチ fix-android-38-40-42-44（#40） | Android で、数値の欄で途切れた `ocr.jsonl` の行に次の行が続くと、途切れた行の画像が消えうる | `OcrLog.parseFlatObject` が文字列でない値を `,` まで読み、2 行を 1 件として読んだ | `RetentionOcrGuardProperty`（切れた行の後ろに次の行を続ける形を戻した）、`InvariantOcrLogTest` の `O3` | 落ちた（直す前のコードで流した。出力は本体 checkout の `artifacts/fix-android-38-40-42-44/40-red.txt`）。revert-check.sh には足していない |
-| 22 | ブランチ fix-android-38-40-42-44（#38） | Android の `blackouts.jsonl` で、end の無いまま start が 2 行続く | `BlackoutLog` の状態がメモリだけで、サービスの作り直しで消えた | `InvariantLogsTest` の `L1 L2`（作り直しを挟む）、`BlackoutLogTest` | 落ちた（`38-red.txt`）。revert-check.sh には足していない |
-| 23 | ブランチ fix-android-38-40-42-44（#42） | Android の `FrameBlackness` が、width × height が Int を超えると配列の外を読む | 大きさの検査の掛け算が Int で桁あふれした | `InvariantFrameBlacknessTest` の `B3` | 落ちた（`42-red.txt`）。revert-check.sh には足していない |
+| 21 | PR #50（#40） | Android で、数値の欄で途切れた `ocr.jsonl` の行に次の行が続くと、途切れた行の画像が消えうる | `OcrLog.parseFlatObject` が文字列でない値を `,` まで読み、2 行を 1 件として読んだ | `RetentionOcrGuardProperty`（切れた行の後ろに次の行を続ける形を戻した）、`InvariantOcrLogTest` の `O3` | 落ちた（直す前のコードで流した。出力は本体 checkout の `artifacts/fix-android-38-40-42-44/40-red.txt`）。revert-check.sh には足していない |
+| 22 | PR #50（#38） | Android の `blackouts.jsonl` で、end の無いまま start が 2 行続く | `BlackoutLog` の状態がメモリだけで、サービスの作り直しで消えた | `InvariantLogsTest` の `L1 L2`（作り直しを挟む）、`BlackoutLogTest` | 落ちた（`38-red.txt`）。revert-check.sh には足していない |
+| 23 | PR #50（#42） | Android の `FrameBlackness` が、width × height が Int を超えると配列の外を読む | 大きさの検査の掛け算が Int で桁あふれした | `InvariantFrameBlacknessTest` の `B3` | 落ちた（`42-red.txt`）。revert-check.sh には足していない |
 
 ### 直す前への戻し方の内訳
 

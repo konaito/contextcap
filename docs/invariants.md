@@ -156,8 +156,8 @@ macOS の `Retention.swift` は同じ形のコードを読んで R6 のモデル
 | ID | 場所 | 条件 | 依存しているコード | 確かめ方 | 結果 |
 |---|---|---|---|---|---|
 | O1 | `OcrLog.append` / `parseLine` | 書いた 1 件はファイルを通しても同じ値に戻り、1 件 1 行になる | テキスト閲覧、回収後の解析 | 試験 3,000 回（制御文字、引用符、改行、かな） | 成立。契約の外で反例（対になっていないサロゲートは `?` になる） |
-| O2 | `textSecuredStems` / `indexedStems` | 書き込みが途中で切れても、削除してよいと判断した stem は「読んだ」stem に含まれる | Retention と追いつきの OCR | 試験 1,000 回（切れる位置は任意）。実データ: Android の回収分 65 日 262,780 行（JSON として読めた行） | 成立。形式外の文字列が入る反例は O3 と同じ修正で無くなった（ブランチ `fix-android-38-40-42-44`） |
-| O3 | `textSecuredStems` | 削除してよいのは、その stem 自身の行が status まで書けた画像だけ | Retention | 試験（下の入力と、切れる位置が任意の 2,000 回）。実データの壊れた行の形を調べた | 反例 [#40](https://github.com/konaito/contextcap/issues/40)。直した（ブランチ `fix-android-38-40-42-44`） |
+| O2 | `textSecuredStems` / `indexedStems` | 書き込みが途中で切れても、削除してよいと判断した stem は「読んだ」stem に含まれる | Retention と追いつきの OCR | 試験 1,000 回（切れる位置は任意）。実データ: Android の回収分 65 日 262,780 行（JSON として読めた行） | 成立。形式外の文字列が入る反例は O3 と同じ修正で無くなった（PR #50） |
+| O3 | `textSecuredStems` | 削除してよいのは、その stem 自身の行が status まで書けた画像だけ | Retention | 試験（下の入力と、切れる位置が任意の 2,000 回）。実データの壊れた行の形を調べた | 反例 [#40](https://github.com/konaito/contextcap/issues/40)。直した（PR #50） |
 
 O3 の反例は次の形だった。いまは `InvariantOcrLogTest` の `O3` の 2 件が、直った形を確かめている。
 `{"t":"120000_000",…,"bytes":95` まで書いて落ちた行の後ろに、次の 1 件が改行なしで続くと、
@@ -193,7 +193,7 @@ O2 の反例は `{"t":` まで書いて落ちた場合で、`{"t":"120010_000"` 
 |---|---|---|---|
 | B1 | 輝度は 0〜255 で、途中の値は Int を超えない。1 画素の画面は輝度 16 以下のときだけ情報なし | 証明。全数（Kotlin、2^24 色 × alpha 4 通り） | 成立 |
 | B2 | 画素を暗くしても「情報なし」は「情報あり」に変わらない | 試験 2,000 回。輝度の単調性は証明 | 成立 |
-| B3 | 大きさが合わない入力では例外を出さず false | 試験 2,000 回（小さい大きさ）と、積が Int を超える大きさ（Kotlin 2,000 回、Swift 500 回）。桁あふれは z3 で探した | 反例 [#42](https://github.com/konaito/contextcap/issues/42)。契約の外。両方直した（ブランチ `fix-android-38-40-42-44`） |
+| B3 | 大きさが合わない入力では例外を出さず false | 試験 2,000 回（小さい大きさ）と、積が Int を超える大きさ（Kotlin 2,000 回、Swift 500 回）。桁あふれは z3 で探した | 反例 [#42](https://github.com/konaito/contextcap/issues/42)。契約の外。両方直した（PR #50） |
 | B4 | Swift と Kotlin の判定が同じ | コードを読み比べただけ | 未確認 |
 
 B3 の反例は、width × height が Int を超えると検査をすり抜けること。
@@ -205,7 +205,7 @@ Swift は `width: 1 << 32, height: 1 << 32` の掛け算でトラップしてプ
 
 | ID | 場所 | 条件 | 依存しているコード | 確かめ方 | 結果 |
 |---|---|---|---|---|---|
-| L1 | `BlackoutLog`（両方） | 1 日のファイルの中で start と end が交互 | 黒い区間を復元する解析 | 試験（Kotlin 500 回、Swift 300 回）。実データ: Mac 84 日 395 行、Android の回収分 63 日 14,867 行 | 反例 [#38](https://github.com/konaito/contextcap/issues/38)。1 つのプロセスの中では成立。Kotlin は直した（ブランチ `fix-android-38-40-42-44`） |
+| L1 | `BlackoutLog`（両方） | 1 日のファイルの中で start と end が交互 | 黒い区間を復元する解析 | 試験（Kotlin 500 回、Swift 300 回）。実データ: Mac 84 日 395 行、Android の回収分 63 日 14,867 行 | 反例 [#38](https://github.com/konaito/contextcap/issues/38)。1 つのプロセスの中では成立。Kotlin は直した（PR #50） |
 | L3 | `AppUsageIndex.packageAt` | その時刻以前で最も新しい記録のパッケージ。同じ時刻は後に書いた方 | アプリ別の集計・一括削除・撮影除外 | 試験 3,000 回 | 成立 |
 | L4 | `GapLog` | 1 つのプロセスの中で、異常状態とそれを解く状態が交互（日をまたいだ書き直しを除く） | 離席とスリープを分ける解析 | 試験 300 回。実データ: 108 日 6,644 行 | 反例 [#41](https://github.com/konaito/contextcap/issues/41)（実データ、原因未確認）。直した（[#49](https://github.com/konaito/contextcap/pull/49)） |
 | L5 | `GapLog` の文書 | 日ごとのファイルだけ見れば区間が復元できる | 同上 | 試験（下の入力）。実データ | 反例 [#37](https://github.com/konaito/contextcap/issues/37)。直した（[#49](https://github.com/konaito/contextcap/pull/49)、何も書かない日のファイルは作らない） |
@@ -217,7 +217,7 @@ L1 は、Android の実データに start が 2 行続く所が 20 か所ある�
 1 つのインスタンスなら、黒の後の最初の情報ある画面で end を書く（書けなければ次の撮影で書き直す）ので、
 start を書いたインスタンスとその画像を撮ったインスタンスは別だったと分かる。残りの 1 か所は間に画像が無く、2 分 17 秒の間に作り直されたとすれば説明がつく。
 作り直しのきっかけ（sub の OFF/ON、uiautomator、プロセスの終了、入れ替え）は分けられていない。
-Kotlin の `BlackoutLog` は、最初の 1 枚でその日以前で最も新しい blackouts.jsonl の最後の状態を読み、作り直さずに続いた場合と同じ行を書くようにした（ブランチ `fix-android-38-40-42-44`）。
+Kotlin の `BlackoutLog` は、最初の 1 枚でその日以前で最も新しい blackouts.jsonl の最後の状態を読み、作り直さずに続いた場合と同じ行を書くようにした（PR #50）。
 Swift の `BlackoutLog` は変えていないので、作り直しの後の動きは Kotlin と違う。Mac の実データには同じ形が無い。
 黒のまま日をまたいで抜けると、翌日のファイルは end で始まる（試験と、実データの Mac で 3 日）。これはコードの文書どおり。
 
@@ -290,7 +290,7 @@ ID は 47 件。結果ごとの内訳は次のとおり。
 | 直した | 1 | F3（PR #48） |
 
 反例のうち B3 は、撮影の経路では作られない入力でだけ起きる。
-反例のうち O3、L1（Android）と B3（Kotlin と Swift）は直した（ブランチ `fix-android-38-40-42-44`）。
+反例のうち O3、L1（Android）と B3（Kotlin と Swift）は直した（PR #50）。
 F1・F2・F4 は夏時間のある TZ でだけ起き、本人の端末（Asia/Tokyo）では起きない。F1 のうち上書きは PR #48 で直した。
 成立に数えたもののうち D4（NUL）と O1（対のないサロゲート）は、契約の外の入力でだけ破れる。O2（形式外の stem）も同じだったが、O3 の修正で破れなくなった。
 D6 は成立だが、2 文字以下の語とは大文字小文字の扱いが違う（[#39](https://github.com/konaito/contextcap/issues/39)）。
