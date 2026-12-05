@@ -102,4 +102,68 @@ class BlackoutLogTest {
             lines(next),
         )
     }
+
+    // サービスが作り直されると BlackoutLog も作り直され、メモリの状態が消える（#38）。
+    // 回収分の blackouts.jsonl で start が 2 行続く 20 か所のうち 19 か所は、間に保存された
+    // （情報のある）画像があった。1 つのインスタンスなら、その最初の 1 枚で end を書いている
+
+    @Test
+    fun `作り直された後の情報ある画面で 前のインスタンスの区間の end を書く`() {
+        val start = date(16, 10, 0)
+        record(BlackoutLog(), start, uninformative = true)
+        val log = BlackoutLog()
+        val end = date(16, 10, 5)
+        record(log, end, uninformative = false)
+        val again = date(16, 10, 10)
+        record(log, again, uninformative = true)
+        assertEquals(
+            listOf(
+                """{"t":"${CaptureFile.timeStem(start)}","state":"start"}""",
+                """{"t":"${CaptureFile.timeStem(end)}","state":"end"}""",
+                """{"t":"${CaptureFile.timeStem(again)}","state":"start"}""",
+            ),
+            lines(start),
+        )
+    }
+
+    @Test
+    fun `作り直しの前後とも黒なら start を書き直さない`() {
+        val start = date(16, 10, 0)
+        record(BlackoutLog(), start, uninformative = true)
+        record(BlackoutLog(), date(16, 10, 5), uninformative = true)
+        assertEquals(1, lines(start).size)
+    }
+
+    @Test
+    fun `黒のまま日をまたいで作り直されても 翌日の最初の情報ある画面で end を書く`() {
+        // 作り直さずに続いた場合と同じ行を書く（翌日のファイルは end で始まる）
+        record(BlackoutLog(), date(16, 23, 59), uninformative = true)
+        val end = date(17, 0, 10)
+        record(BlackoutLog(), end, uninformative = false)
+        assertEquals(listOf("""{"t":"${CaptureFile.timeStem(end)}","state":"end"}"""), lines(end))
+    }
+
+    @Test
+    fun `前のインスタンスが end まで書いていれば 作り直し後の情報ある画面では何も書かない`() {
+        val start = date(16, 10, 0)
+        val first = BlackoutLog()
+        record(first, start, uninformative = true)
+        record(first, date(16, 10, 1), uninformative = false)
+        record(BlackoutLog(), date(16, 10, 5), uninformative = false)
+        assertEquals(2, lines(start).size)
+    }
+
+    @Test
+    fun `読めない行や途中で切れた行があっても 最後に読めた状態を使う`() {
+        val start = date(16, 10, 0)
+        val file = File(dayDir(start), BlackoutLog.FILE_NAME)
+        file.writeText(
+            "\u0000\u0000" + """{"t":"${CaptureFile.timeStem(start)}","state":"start"}""" + "\n" +
+                "not json\n" + """{"t":"100100_000","sta""",
+        )
+        record(BlackoutLog(), date(16, 10, 2), uninformative = true)
+        // 黒が続いているので start は書かない（何も書き足さない）
+        assertEquals(1, Regex(""""state":"start"""").findAll(file.readText()).count())
+        assertEquals(false, file.readText().endsWith("\n"))
+    }
 }

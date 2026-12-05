@@ -33,20 +33,30 @@ class InvariantLogsTest {
     private val start = 1_791_558_000_000L
 
     /// L1: 撮影時刻が進む限り、1 日のファイルの中で start と end は交互に並ぶ（同じ状態が 2 行続かない）。
+    /// サービスが作り直されて BlackoutLog が新しくなっても同じ（#38）。
     /// L2: end の直前には必ず start がある。ただし日をまたいだ直後のファイルは end で始まりうる
     @Test
-    fun `L1 L2 blackouts_jsonl は日ごとに start と end が交互`() = invariantProperty {
+    fun `L1 L2 blackouts_jsonl は日ごとに start と end が交互（作り直しを挟んでも）`() = invariantProperty {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
         var leadingEnd = 0
+        var restarts = 0
         checkAll(
             PropTestConfig(iterations = 500),
-            Arb.list(Arb.bind(Arb.long(1, 6 * 3_600_000L), Arb.boolean()) { gap, black -> gap to black }, 0..60),
+            Arb.list(
+                Arb.bind(Arb.long(1, 6 * 3_600_000L), Arb.boolean(), Arb.int(0, 9)) { gap, black, r -> Triple(gap, black, r == 0) },
+                0..60,
+            ),
         ) { frames ->
             root.listFiles()?.forEach { it.deleteRecursively() }
-            val log = BlackoutLog()
+            var log = BlackoutLog()
             var t = start
-            for ((gap, black) in frames) {
+            for ((gap, black, restart) in frames) {
                 t += gap
+                // 1 割の撮影の前で、サービスが作り直された（メモリの状態が消えた）ことにする
+                if (restart) {
+                    log = BlackoutLog()
+                    restarts++
+                }
                 val d = Date(t)
                 val dir = File(root, CaptureFile.dayDirName(d)).apply { mkdirs() }
                 log.record(dir, d, CaptureFile.timeStem(d), black)
@@ -66,6 +76,7 @@ class InvariantLogsTest {
         }
         // 日をまたいだ直後のファイルが end で始まる例に届いていること
         assertTrue(leadingEnd > 0)
+        assertTrue(restarts > 1_000, "作り直し: $restarts")
     }
 
     private val stems = Arb.bind(Arb.int(0, 23), Arb.int(0, 59), Arb.int(0, 59), Arb.int(0, 999)) { h, m, s, ms ->
