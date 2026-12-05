@@ -5,7 +5,7 @@
 //   /tmp/mem-ocr-bench <jpg の木（YYYY-MM-DD/*.jpg）> <空の作業ディレクトリ>
 //
 // 作業ディレクトリに新しい ocr.sqlite を作り、木の jpg を全部 backlog として OCR する（reconcile と同じ経路）。
-// 出力: 1 秒ごとの「経過秒,footprint(MB),残り枚数」と、最後に「peak_mb,frames,failed,秒」
+// 出力: 1 秒ごとの「経過秒,footprint(MB),残り枚数（jpg の数 − frames の行数）」と、最後に「peak_mb,frames,failed,秒」
 import Darwin
 import Foundation
 import SQLite3
@@ -38,16 +38,22 @@ struct Bench {
         guard args.count == 3 else { print("usage: mem-ocr-bench <root> <workdir>"); exit(2) }
         let root = URL(fileURLWithPath: args[1])
         let db = URL(fileURLWithPath: args[2]).appendingPathComponent("ocr.sqlite")
+        let total = FileManager.default.enumerator(atPath: root.path)?
+            .compactMap { $0 as? String }.filter { $0.hasSuffix(".jpg") }.count ?? 0
         let indexer = OCRIndexer(databaseURL: db)
         let t0 = Date()
         indexer.reconcile(root: root)
         Thread.sleep(forTimeInterval: 1)
-        while indexer.pendingCount > 0 {
+        // 全部の jpg の行が書かれたら終わり（OCRIndexer は待ちの枚数を外に出さない）
+        while true {
+            let done = max(0, scalar(db, "SELECT count(*) FROM frames;"))
+            guard done < total else { break }
             let t = Int(Date().timeIntervalSince(t0))
-            print(String(format: "%d,%.1f,%d", t, Double(vmInfo().phys_footprint) / 1_048_576, indexer.pendingCount))
+            print(String(format: "%d,%.1f,%d", t, Double(vmInfo().phys_footprint) / 1_048_576, total - done))
             fflush(stdout)
             Thread.sleep(forTimeInterval: 1)
         }
+        withExtendedLifetime(indexer) {}
         let info = vmInfo()
         print(String(format: "peak_mb=%.1f end_mb=%.1f frames=%d failed=%d secs=%d",
                      Double(info.ledger_phys_footprint_peak) / 1_048_576,

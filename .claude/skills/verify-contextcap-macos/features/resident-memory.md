@@ -5,7 +5,7 @@
 ## Sub-features
 
 - 5 分ごとの Retention が OCR 済みキーの集合を作る（変更前は ocr.sqlite の全行、82 万件で 115MB）
-- backlog の消化中は autorelease pool を 1 枚ごとに空にする
+- backlog の消化中は 1 つのブロックの中で全部を OCR するので、autorelease された物が消化の終わりまで残る。1 枚ごとに pool を空にする案は 2026-12-05 に試して入れなかった（ピークは 5 組とも約 22MB 下がったが、消化直後の値が 5 組とも約 80MB 上がった）
 
 ## How to get to it (user POV)
 
