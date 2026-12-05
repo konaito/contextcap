@@ -11,7 +11,7 @@ cd android && ./gradlew :app:testDebugUnitTest :sub:testDebugUnitTest   # Androi
 ./tests/property/revert-check.sh             # 全部の試験を、直す前に戻して落ちるか見る（R は macOS と Python、A は Android）
 ```
 
-`revert-check.sh` は使い捨ての worktree（`~/Documents/contextcap.wt/bugprop-revert`）で1件ずつ修正の hunk を戻し、その試験だけを流す。出力は本体 checkout の `artifacts/bug-property-tests/` に残る。試験が通ってしまったら終了コードが 1 になる。Android の戻し方は `android-reverts/<名前>.patch` に差分で置いてある。全件で約 15 分かかる（2026-12-05 に 1 回測った値）。
+`revert-check.sh` は使い捨ての worktree（`~/Documents/contextcap.wt/bugprop-revert`）で1件ずつ修正の hunk を戻し、その試験だけを流す。出力は本体 checkout の `artifacts/bug-property-tests/` に残る。試験が通ってしまったら終了コードが 1 になる。Android の戻し方は `android-reverts/<名前>.patch` に差分で置いてある。macOS と Python の 12 件は約 5 分かかった（2026-12-05 に 1 回測った値。Android の分は測っていない）。
 
 試験は一時ディレクトリと合成データだけを使う。`~/ContextCap/`、`ocr.sqlite`、端末内の記録は開かない。
 
