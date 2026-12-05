@@ -108,4 +108,7 @@ dependencies {
     // kotlin-test だけでは kotlin.test.Test が解決できない（JUnit バックエンドが要る）ため
     // kotlin-test-junit も入れる。
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.2.10")
+    // 過去の不具合を property test（入力を生成して性質を確かめる試験）にする。
+    // ランナーは入れず、JUnit4 の @Test の中で runBlocking { checkAll(...) } として使う
+    testImplementation("io.kotest:kotest-property:6.2.7")
 }
