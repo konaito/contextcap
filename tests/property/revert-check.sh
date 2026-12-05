@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# 過去の不具合の property test が、直す前のコードに戻すと落ちることを1件ずつ確かめる（macOS と Python）。
+# 過去の不具合の property test が、直す前のコードに戻すと落ちることを1件ずつ確かめる（macOS、Python、Android）。
 #
 #   ./tests/property/revert-check.sh            # 全件
 #   ./tests/property/revert-check.sh R4 R5      # 指定した分だけ
+#   ./tests/property/revert-check.sh A1 A2      # Android の分（android-reverts/*.patch を当てる）
 #
 # 今の HEAD から使い捨ての worktree（~/Documents/contextcap.wt/bugprop-revert）を作り、
 # 1件ごとに `git reset --hard` してから修正の hunk だけを直す前の形に戻し、その不具合の試験だけを流す。
@@ -21,6 +22,8 @@ if [ ! -d "$WT" ]; then
   git -C "$REPO" worktree add --detach "$WT" HEAD >/dev/null
 fi
 git -C "$WT" checkout -q --detach "$(git -C "$REPO" rev-parse HEAD)"
+# sdk.dir はマシン固有で gitignore されている
+[ -f "$WT/android/local.properties" ] || cp "$MAIN/android/local.properties" "$WT/android/local.properties"
 
 # file, old, new: old がちょうど count 回（既定 1）出てくることを確かめてから置き換える
 replace() {
@@ -42,14 +45,22 @@ PY
 
 swift_test() { (cd "$WT/macos" && swift test --filter "$1" 2>&1); }
 py_test() { (cd "$WT" && ./tests/property/run.sh -k "$1" 2>&1); }
+# 引数は "<module> <--tests の絞り込み>"
+gradle_test() {
+  local module=${1%% *} filter=${1#* }
+  (cd "$WT/android" && ./gradlew ":$module:testDebugUnitTest" --tests "$filter" -q 2>&1 | grep -v '^w:'
+   exit "${PIPESTATUS[0]}")
+}
+# Android の戻し方は差分で持つ（android-reverts/<名前>.patch）。当たらなければ止める
+patch_revert() { git -C "$WT" apply "$REPO/tests/property/android-reverts/$1.patch"; }
 
 # 1件: id、説明、戻し方の関数、試験の関数と引数
 check() {
-  local id=$1 title=$2 revert=$3 runner=$4 filter=$5
+  local id=$1 title=$2 revert=$3 runner=$4 filter=$5 expect=${6:-fail}
   if [ ${#ONLY[@]} -gt 0 ] && [[ ! " ${ONLY[*]} " =~ " $id " ]]; then return; fi
   git -C "$WT" reset -q --hard
   git -C "$WT" clean -qfd -e macos/.build
-  "$revert"
+  $revert
   local log="$OUT/$id.txt"
   {
     echo "# $id $title"
@@ -61,7 +72,11 @@ check() {
   "$runner" "$filter" >>"$log" 2>&1
   local rc=$?
   set -e
-  if [ $rc -ne 0 ]; then
+  if [ "$expect" = pass ]; then
+    # 速度の修正で、直す前でも結果が同じもの。通るのが正しい
+    if [ $rc -eq 0 ]; then echo "通った（直す前でも結果は同じ。期待どおり） $id $title  → $log"
+    else echo "落ちた（直す前と結果が違う。想定外） $id $title  → $log"; FAILED=1; fi
+  elif [ $rc -ne 0 ]; then
     echo "落ちた（期待どおり） $id $title  → $log"
   else
     echo "通った（不具合を捕まえていない） $id $title  → $log"
@@ -137,6 +152,20 @@ check R9 "e1a0c4b skills.md の検索例が旧形式" r9 swift_test 'DocumentedS
 check R10 "2eb1c23 README の検索例が旧形式" r10 swift_test 'DocumentedSQLPropertyTests'
 check R11 "0154f1f 時計の後の行を何時間後でも捨てる" r11 py_test 'alarm'
 check R12 "82dce96 LP のルート始まりのパス" r12 py_test 'lp_paths'
+
+check A1 "a3a2269 Retention が上限ちょうどまでしか消さない" "patch_revert a3a2269" gradle_test 'app *RetentionBudgetProperty'
+check A2 "aa80f10 failed・切れた行の画像を Retention が消す" "patch_revert aa80f10" gradle_test 'app *RetentionOcrGuardProperty'
+check A3 "3ccd622 RemoteServer が合鍵なしで返す" "patch_revert 3ccd622-auth" gradle_test 'app *RemoteServerAuthProperty'
+check A4 "3ccd622 RemoteServer が自端末からの接続を通す" "patch_revert 3ccd622-localpeer" gradle_test 'app *RemoteServerAuthProperty'
+check A5 "7e1f719 同じ画像を二重に積む" "patch_revert 7e1f719" gradle_test 'app *OcrIndexerQueueProperty'
+check A6 "1f84bc4 shutdown 後の execute で落ちる" "patch_revert 1f84bc4" gradle_test 'app *OcrIndexerQueueProperty'
+check A7 "3f808a5 同じクラスの入れ替わりで前面を見失う" "patch_revert 3f808a5" gradle_test 'sub *ResumedActivitiesModelProperty'
+check A8 "8d3bade 最後の RESUMED を前面とみなす" "patch_revert 8d3bade-nosplit" gradle_test 'sub *ResumedActivitiesModelProperty'
+check A9 "447d825 StatsStore.rescan を全件パースに戻す" "patch_revert 447d825" gradle_test 'app *StatsStoreRescanProperty' pass
+check A10 "履歴より前 オーバーレイで前面を上書きする" "patch_revert pre-initial-overlay" gradle_test 'app *OverlayPackagesProperty'
+check A11 "履歴より前 黒いピクセルの割合で判定する" "patch_revert pre-initial-frameblackness" gradle_test 'app *FrameBlacknessProperty'
+check A12 "履歴より前 撮影時刻を更新時刻から読む" "patch_revert pre-initial-path" gradle_test 'app *CaptureFilePathProperty'
+check A13 "履歴より前 .gN 接尾辞を読まない" "patch_revert pre-initial-gN" gradle_test 'app *CaptureFilePathProperty'
 
 git -C "$WT" reset -q --hard
 exit $FAILED

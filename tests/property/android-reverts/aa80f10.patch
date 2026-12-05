@@ -1,0 +1,13 @@
+diff --git a/android/app/src/main/java/app/imichat/contextcap/Retention.kt b/android/app/src/main/java/app/imichat/contextcap/Retention.kt
+index 5dcdfe5..50bde02 100644
+--- a/android/app/src/main/java/app/imichat/contextcap/Retention.kt
++++ b/android/app/src/main/java/app/imichat/contextcap/Retention.kt
+@@ -76,7 +76,7 @@ class Retention(
+             if (!tooOld && !overBudget) break
+ 
+             val indexed = indexedByDay.getOrPut(entry.dayDir.name) {
+-                OcrLog.textSecuredStems(entry.dayDir)
++                OcrLog.indexedStems(entry.dayDir)
+             }
+             if (entry.stem !in indexed) {
+                 // まだ読めていない、または読めなかった。消したらその画面の記録が何も残らない

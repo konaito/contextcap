@@ -1,0 +1,13 @@
+diff --git a/android/app/src/main/java/app/imichat/contextcap/OcrIndexer.kt b/android/app/src/main/java/app/imichat/contextcap/OcrIndexer.kt
+index 98fc2bc..a4a5aad 100644
+--- a/android/app/src/main/java/app/imichat/contextcap/OcrIndexer.kt
++++ b/android/app/src/main/java/app/imichat/contextcap/OcrIndexer.kt
+@@ -87,7 +87,7 @@ class OcrIndexer(
+     /// backlog がどれだけ溜まっていても、これが先に処理される。
+     fun enqueue(file: File) {
+         synchronized(lock) {
+-            if (queued.add(file.absolutePath)) fresh.addLast(file)
++            queued.add(file.absolutePath); fresh.addLast(file)
+         }
+         drainIfNeeded()
+     }

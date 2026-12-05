@@ -1,0 +1,13 @@
+diff --git a/android/app/src/main/java/app/imichat/contextcap/Retention.kt b/android/app/src/main/java/app/imichat/contextcap/Retention.kt
+index 5dcdfe5..80942c7 100644
+--- a/android/app/src/main/java/app/imichat/contextcap/Retention.kt
++++ b/android/app/src/main/java/app/imichat/contextcap/Retention.kt
+@@ -63,7 +63,7 @@ class Retention(
+         var total = entries.sumOf { it.size }
+         val cutoff = now() - retentionDays * DAY_MS
+         // 一度上限を超えたら targetBytes まで下げる。超えていなければ容量では消さない
+-        val sizeLimit = if (total > budgetBytes) targetBytes else budgetBytes
++        val sizeLimit = budgetBytes
+ 
+         // OCR 済みの集合は日付ディレクトリごとに 1 回だけ読む（1 枚ずつ読むと jsonl を
+         // 何千回もパースすることになる）

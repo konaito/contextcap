@@ -1,0 +1,13 @@
+diff --git a/android/app/src/main/java/app/imichat/contextcap/OcrIndexer.kt b/android/app/src/main/java/app/imichat/contextcap/OcrIndexer.kt
+index 98fc2bc..cef8435 100644
+--- a/android/app/src/main/java/app/imichat/contextcap/OcrIndexer.kt
++++ b/android/app/src/main/java/app/imichat/contextcap/OcrIndexer.kt
+@@ -163,7 +163,7 @@ class OcrIndexer(
+                 }
+             }
+         } catch (e: RejectedExecutionException) {
+-            synchronized(lock) { draining = false }
++            throw e // 1f84bc4 の前は try/catch が無かった（draining も戻さない）
+         }
+     }
+ 

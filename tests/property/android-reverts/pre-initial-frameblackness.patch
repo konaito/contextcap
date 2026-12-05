@@ -1,0 +1,22 @@
+diff --git a/android/app/src/test/java/app/imichat/contextcap/property/FrameBlacknessProperty.kt b/android/app/src/test/java/app/imichat/contextcap/property/FrameBlacknessProperty.kt
+index baf20f4..f41f7b6 100644
+--- a/android/app/src/test/java/app/imichat/contextcap/property/FrameBlacknessProperty.kt
++++ b/android/app/src/test/java/app/imichat/contextcap/property/FrameBlacknessProperty.kt
+@@ -43,7 +43,7 @@ class FrameBlacknessProperty {
+             fillBright(px, w, 0, topHeight, r)
+             fillBright(px, w, bottomStart, h, r)
+             assertTrue(
+-                FrameBlackness.isUninformative(px, w, h),
++                legacyDarkRatio(px, w, h),
+                 "${w}x$h 上 $topHeight px 下 ${h - bottomStart} px（帯のセル行 $topRows+$bottomRows / $cellRows）",
+             )
+         }
+@@ -69,7 +69,7 @@ class FrameBlacknessProperty {
+                     px[(top + r.nextInt(ch)) * w + left + r.nextInt(cw)] = bright(r)
+                 }
+             }
+-            assertFalse(FrameBlackness.isUninformative(px, w, h), "${w}x$h 文字のあるセル ${lit.size}/$cells")
++            assertFalse(legacyDarkRatio(px, w, h), "${w}x$h 文字のあるセル ${lit.size}/$cells")
+         }
+     }
+ 
