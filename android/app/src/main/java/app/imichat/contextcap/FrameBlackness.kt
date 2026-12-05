@@ -22,7 +22,9 @@ object FrameBlackness {
     private const val BLACK_CELL_RATIO = 0.85
 
     fun isUninformative(pixels: IntArray, width: Int, height: Int): Boolean {
-        if (width <= 0 || height <= 0 || pixels.size < width * height) return false
+        // 掛け算は Long で行う。Int のままだと 65536 × 65536 が 0 になって検査をすり抜け、
+        // 配列の外を読んだ（#42。呼び出し側は 160px 以下に縮めるので撮影の経路では起きない）
+        if (width <= 0 || height <= 0 || pixels.size < width.toLong() * height) return false
 
         var cells = 0
         var blackCells = 0

@@ -7,7 +7,6 @@ import io.kotest.property.arbitrary.intArray
 import io.kotest.property.checkAll
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /// FrameBlackness の不変条件（docs/invariants.md の B 節）。
@@ -70,14 +69,32 @@ class InvariantFrameBlacknessTest {
         }
     }
 
-    /// B3 の反例: width × height が Int を超えると桁あふれで検査をすり抜け、配列の外を読む。
-    /// 呼び出し側（Android の CaptureService、macOS の CaptureManager）は 160px 以下に縮めてから
-    /// 渡すので、撮影の経路では起きない
+    /// B3（#42）: width × height が Int を超えても、桁あふれで検査をすり抜けず false。
+    /// 以前は `65_536 * 65_536` が 0 になって検査を通り、配列の外を読んで
+    /// ArrayIndexOutOfBoundsException を投げた。呼び出し側（CaptureService）は 160px 以下に
+    /// 縮めてから渡すので、撮影の経路では起きない
     @Test
-    fun `B3 の反例 width × height の桁あふれ`() {
+    fun `B3 width × height が Int を超えても例外を出さず false`() {
         assertEquals(0, 65_536 * 65_536)
-        assertFailsWith<ArrayIndexOutOfBoundsException> {
-            FrameBlackness.isUninformative(IntArray(0), 65_536, 65_536)
+        assertEquals(false, FrameBlackness.isUninformative(IntArray(0), 65_536, 65_536))
+        assertEquals(false, FrameBlackness.isUninformative(IntArray(1), Int.MAX_VALUE, 2))
+    }
+
+    /// B3（#42）: 大きい大きさ（積が Int を超えるものを含む）と短い配列で、例外を出さず false
+    @Test
+    fun `B3 積が Int を超える大きさでも false`() = invariantProperty {
+        var overflowed = 0
+        checkAll(
+            PropTestConfig(iterations = 2_000),
+            Arb.int(1, Int.MAX_VALUE),
+            Arb.int(1, Int.MAX_VALUE),
+            Arb.intArray(Arb.int(0, 64), Arb.int()),
+        ) { w, h, px ->
+            if (w.toLong() * h > px.size) {
+                if (w.toLong() * h > Int.MAX_VALUE) overflowed++
+                assertEquals(false, FrameBlackness.isUninformative(px, w, h))
+            }
         }
+        assertTrue(overflowed > 1_000, "積が Int を超えた例: $overflowed")
     }
 }
