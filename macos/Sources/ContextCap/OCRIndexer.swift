@@ -96,12 +96,9 @@ final class OCRIndexer: @unchecked Sendable {
     func reconcile(root: URL) {
         queue.async { [self] in
             guard let store = openStoreIfNeeded() else { return }
-            // failed の行は「まだ読めていない」とみなして読み直す。失敗は一時的なことが多く
-            // （OCRFailureStreak の説明を参照）、読み直さないとその画面の文字が永久に欠ける。
-            // 画像は Retention が failed を消さないので残っている
-            let known = store.existingKeys(excludingFailed: true)
 
-            var missing: [(Date, URL)] = []
+            var found: [(key: String, url: URL)] = []
+            var days = Set<String>()
             let keys: [URLResourceKey] = [.isRegularFileKey]
             guard let walker = FileManager.default.enumerator(
                 at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
@@ -109,8 +106,17 @@ final class OCRIndexer: @unchecked Sendable {
             for case let url as URL in walker {
                 guard url.pathExtension.lowercased() == "jpg" else { continue }
                 let day = url.deletingLastPathComponent().lastPathComponent
-                let base = CaptureFile.baseName(of: url)
-                guard !known.contains("\(day)/\(base)") else { continue }
+                days.insert(day)
+                found.append(("\(day)/\(CaptureFile.baseName(of: url))", url))
+            }
+            // failed の行は「まだ読めていない」とみなして読み直す。失敗は一時的なことが多く
+            // （OCRFailureStreak の説明を参照）、読み直さないとその画面の文字が永久に欠ける。
+            // 画像は Retention が failed を消さないので残っている。
+            // キーは画像がある日の分だけ取る（全期間だと 82 万件・115MB になる）
+            let known = store.existingKeys(excludingFailed: true, days: days)
+
+            var missing: [(Date, URL)] = []
+            for (key, url) in found where !known.contains(key) {
                 missing.append((CaptureFile.captureDate(of: url) ?? .distantPast, url))
             }
             guard !missing.isEmpty else { return }
@@ -123,13 +129,13 @@ final class OCRIndexer: @unchecked Sendable {
         }
     }
 
-    /// Retention のガード用。OCR 済み（ok / empty どちらでも）のキー集合。
+    /// Retention のガード用。`days` の日の OCR 済み（ok / empty どちらでも）のキー集合。
     /// **failed は含めない。**テキストが取れていないので、消したら永久に失われる。
-    /// 5 分に 1 回しか呼ばれないので全件取得で足りる。
-    func indexedKeys() -> Set<String> {
+    /// 全期間を取らないのは、画像の無い日の行（2026-12-05 に 82 万件）で 115MB を食うため
+    func indexedKeys(days: Set<String>) -> Set<String> {
         queue.sync {
             guard let store = openStoreIfNeeded() else { return [] }
-            return store.existingKeys(excludingFailed: true)
+            return store.existingKeys(excludingFailed: true, days: days)
         }
     }
 

@@ -186,6 +186,29 @@ final class OCRStore {
         return set
     }
 
+    /// `days`（`YYYY-MM-DD`）の行だけのキー。主キー `(day, base)` を `day = ?` で引く。
+    /// 撮影ルートにある画像と突き合わせるときはこちらを使う。
+    /// DB には画像を消した後の日の行も残り続ける（2026-12-05 に 121 日・82 万行、画像は 30k 枚）ので、
+    /// 全行を `Set<String>` にすると画像の無い日の分だけメモリを食う
+    func existingKeys(excludingFailed: Bool = false, days: Set<String>) -> Set<String> {
+        var set = Set<String>()
+        var stmt: OpaquePointer?
+        let sql = excludingFailed
+            ? "SELECT base FROM frames WHERE day = ? AND status != 'failed';"
+            : "SELECT base FROM frames WHERE day = ?;"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK
+        else { return set }
+        defer { sqlite3_finalize(stmt) }
+        for day in days {
+            sqlite3_reset(stmt)
+            sqlite3_bind_text(stmt, 1, day, -1, SQLITE_TRANSIENT)
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                set.insert("\(day)/\(String(cString: sqlite3_column_text(stmt, 0)))")
+            }
+        }
+        return set
+    }
+
     /// 1 枚分を書く。辞書・本文・範囲・frames を 1 トランザクションで書くので、
     /// `ocr-extract` と同時に走っても本文の連番（`line_runs` の前提）はずれない
     @discardableResult

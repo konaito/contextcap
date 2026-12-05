@@ -119,6 +119,24 @@ struct OCRStoreTest {
         }
         do {
             guard let store = OCRStore(url: url) else { check(false, "schema 2 の DB を開き直せる"); return }
+            // 日を絞ったキーは、全件のキーをその日で絞ったものと同じ（Retention と reconcile が使う）
+            var other = row("090000_000", "前の日の画面")
+            other = OCRRow(day: "2026-10-21", base: other.base, gen: 0, ts: 0, path: other.path,
+                           width: 1, height: 1, bytes: 1, text: other.text, lines: 1, conf: 1,
+                           ocrMS: 1, status: "ok", err: nil)
+            store.insert(other)
+            store.insert(row("105000_000", "", status: "failed"))
+            for excluding in [false, true] {
+                let all = store.existingKeys(excludingFailed: excluding)
+                for days: Set<String> in [["2026-10-22"], ["2026-10-21"], ["2026-10-21", "2026-10-22"], ["2026-01-01"], []] {
+                    check(store.existingKeys(excludingFailed: excluding, days: days)
+                          == all.filter { days.contains(String($0.prefix(10))) },
+                          "日を絞ったキー \(days.sorted()) excludingFailed=\(excluding)")
+                }
+            }
+            check(store.existingKeys(excludingFailed: true, days: ["2026-10-22"]).count
+                  < store.existingKeys(excludingFailed: false, days: ["2026-10-22"]).count,
+                  "日を絞っても failed は除ける")
             store.insert(row("110000_000", "開き直した後の画面"))
             check(search(url, "開き直した") == ["110000_000"], "開き直した後も引ける")
             check(query(url, "SELECT count(*) FROM sqlite_master WHERE type = 'trigger';") == ["1"],
