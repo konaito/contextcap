@@ -30,4 +30,11 @@ object OverlayPackages {
     /// IME を決め打ちのリストにしないのは、機種と設定で変わるため。
     fun isOverlay(packageName: String, imePackages: Set<String>): Boolean =
         packageName in FIXED || packageName in imePackages
+
+    /// `TYPE_WINDOW_STATE_CHANGED` を 1 件受けた後の前面アプリ。
+    /// オーバーレイなら上書きせず `current` のまま、それ以外はそのパッケージにする。
+    /// ContextCap 自身も対象にする。撮ると記録が自分の画面で埋まるが、
+    /// 嫌なら「アプリ別」から除外指定して止められる方が筋が通る
+    fun nextForeground(current: String?, packageName: String, imePackages: Set<String>): String? =
+        if (isOverlay(packageName, imePackages)) current else packageName
 }

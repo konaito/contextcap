@@ -1,13 +1,10 @@
-diff --git a/android/app/src/test/java/app/imichat/contextcap/property/OverlayPackagesProperty.kt b/android/app/src/test/java/app/imichat/contextcap/property/OverlayPackagesProperty.kt
-index 21d9f4d..9f53bd7 100644
---- a/android/app/src/test/java/app/imichat/contextcap/property/OverlayPackagesProperty.kt
-+++ b/android/app/src/test/java/app/imichat/contextcap/property/OverlayPackagesProperty.kt
-@@ -57,7 +57,7 @@ class OverlayPackagesProperty {
-         checkAll(PropTestConfig(iterations = 1_000), imes.flatMap { set -> events(set).map { set to it } }, Arb.boolean()) { (imeSet, evs), startWithApp ->
-             val initial = if (startWithApp) apps[1] else null
-             val expected = evs.lastOrNull { !it.overlay }?.pkg ?: initial
--            assertEquals(expected, fold(evs, imeSet, initial), "IME=$imeSet events=$evs")
-+            assertEquals(expected, legacyFold(evs, imeSet, initial), "IME=$imeSet events=$evs")
-         }
-     }
- 
+diff --git a/android/app/src/main/java/app/imichat/contextcap/OverlayPackages.kt b/android/app/src/main/java/app/imichat/contextcap/OverlayPackages.kt
+--- a/android/app/src/main/java/app/imichat/contextcap/OverlayPackages.kt
++++ b/android/app/src/main/java/app/imichat/contextcap/OverlayPackages.kt
+@@ -36,5 +36,5 @@ object OverlayPackages {
+     /// ContextCap 自身も対象にする。撮ると記録が自分の画面で埋まるが、
+     /// 嫌なら「アプリ別」から除外指定して止められる方が筋が通る
+     fun nextForeground(current: String?, packageName: String, imePackages: Set<String>): String? =
+-        if (isOverlay(packageName, imePackages)) current else packageName
++        packageName
+ }

@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(disabledItem("撮影画質: \(capture.profileText)"))
         menu.addItem(disabledItem("保持: \(Retention.retentionDays) 日（OCR 済みのみ削除）"))
         menu.addItem(disabledItem(indexer.statusText))
-        menu.addItem(disabledItem("キー記録: \(keyLogStatusText)"))
+        menu.addItem(disabledItem("キー記録: \(RecordingToggle.keyLogStatusText(keyLogActive: keyLog.isActive, captureState: capture.state))"))
         if let last = lastSweep {
             var line = "前回の削除: \(last.deleted) 枚"
             // 消せなかった分は必ず見せる。黙って溜まると容量だけ増えて原因が分からない
@@ -122,8 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(actionItem("システム設定で権限を許可…", #selector(openPrivacySettings)))
         }
 
-        // 一時停止中は止めているだけなので、権限の案内は出さない
-        if !keyLog.isActive && capture.state != .paused {
+        if RecordingToggle.showsKeyLogPermissionItem(keyLogActive: keyLog.isActive, captureState: capture.state) {
             menu.addItem(actionItem("キー記録を許可（アクセシビリティ）…", #selector(openAccessibilitySettings)))
         }
 
@@ -178,21 +177,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Actions
 
-    /// 一時停止は撮影とキー記録の両方を止める。以前は撮影だけ止まり、キー記録は続いていた
+    /// 一時停止は撮影とキー記録の両方を止める。どう止めて動かすかは RecordingToggle が決める
     @objc private func togglePause() {
-        if capture.state == .running {
-            capture.pause()
-            keyLog.stop()
-        } else {
-            capture.start()
-            keyLog.start()
+        for step in RecordingToggle.steps(for: capture.state) {
+            switch step {
+            case .pauseCapture: capture.pause()
+            case .startCapture: capture.start()
+            case .stopKeyLog: keyLog.stop()
+            case .startKeyLog: keyLog.start()
+            }
         }
-    }
-
-    private var keyLogStatusText: String {
-        if keyLog.isActive { return "有効" }
-        if capture.state == .paused { return "一時停止中" }
-        return "アクセシビリティ権限が必要"
     }
 
     @objc private func openTextBrowser() {
