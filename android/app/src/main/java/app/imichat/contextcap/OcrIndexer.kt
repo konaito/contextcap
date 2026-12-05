@@ -58,9 +58,6 @@ class OcrIndexer(
     private val backlog = ArrayDeque<File>()
     private var draining = false
 
-    @Volatile private var indexed = 0
-    @Volatile private var failed = 0
-
     private val recognizer by lazy {
         TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
     }
@@ -69,17 +66,6 @@ class OcrIndexer(
 
     val pendingCount: Int
         get() = synchronized(lock) { fresh.size + backlog.size + if (draining) 1 else 0 }
-
-    val statusText: String
-        get() = synchronized(lock) {
-            when {
-                !charging && (fresh.isNotEmpty() || backlog.isNotEmpty()) ->
-                    "OCR: 充電待ち ${fresh.size + backlog.size} 枚"
-                backlog.isNotEmpty() -> "OCR: 追いつき中 残り ${backlog.size} 枚"
-                fresh.isNotEmpty() || draining -> "OCR: 残り ${fresh.size} 枚"
-                else -> "OCR: 追いついている（$indexed 枚）"
-            }
-        }
 
     // MARK: - 投入
 
@@ -186,7 +172,6 @@ class OcrIndexer(
                 OcrLog.append(dayDir, OcrLog.Entry(
                     stem, gen, 0, 0, bytes, 0, 0, "failed", "", "デコード失敗"
                 ))
-                failed++
                 return
             }
 
@@ -201,7 +186,6 @@ class OcrIndexer(
                 lines = lines, ms = System.currentTimeMillis() - started,
                 status = status, text = text,
             ))
-            indexed++
         } catch (e: Exception) {
             // 黙って落とさない。失敗も 1 行残して、無限に再試行しないようにする
             Log.w(TAG, "OCR 失敗: ${file.name}", e)
@@ -209,7 +193,6 @@ class OcrIndexer(
                 stem, gen, bitmap?.width ?: 0, bitmap?.height ?: 0, bytes,
                 0, System.currentTimeMillis() - started, "failed", "", e.message ?: "unknown"
             ))
-            failed++
         } finally {
             // 閉じ忘れるとメモリを食い続ける。1080x2400 ARGB_8888 で約 10MB
             bitmap?.recycle()

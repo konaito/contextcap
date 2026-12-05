@@ -59,7 +59,7 @@ struct OCRStoreTest {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        // scripts/ocr-compact.py の key() と同じ値になること（ずれると移行後に辞書が二重になる）
+        // 移行に使った ocr-compact.py（git 履歴の 32f8101）の key() と同じ値になること（ずれると移行後に辞書が二重になる）
         check(OCRStore.key("") == -2039914840885289964, "空文字の key が Python と一致する")
         check(OCRStore.key("ContextCap") == 6057092582728782130, "ASCII の key が Python と一致する")
         check(OCRStore.key("日本語の行") == 3654332203032423421, "日本語の key が Python と一致する")

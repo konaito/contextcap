@@ -70,11 +70,6 @@ final class OCRIndexer: @unchecked Sendable {
 
     // MARK: - 外から見える状態（メニュー表示・Retention のガード用）
 
-    var pendingCount: Int {
-        lock.lock(); defer { lock.unlock() }
-        return fresh.count + backlog.count + (draining ? 1 : 0)
-    }
-
     var statusText: String {
         lock.lock(); defer { lock.unlock() }
         if !backlog.isEmpty {

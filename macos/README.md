@@ -174,14 +174,10 @@ Vision が左右のペインを 1 行として読んだ行は、そのまま 1 �
 - 1 枚の書き込み（辞書・本文・範囲・frames）は 1 トランザクション。本文の連番が `line_runs` の前提なので、
   `ocr-extract` と同時に書いてもずれない
 - **アプリは旧形式の DB には書かない。** 撮影は続き、Retention は未 OCR の画像を消さないので、
-  `scripts/ocr-compact.py` で移行したあとに backlog として読む
-
-```bash
-pkill -x ContextCap
-./scripts/ocr-compact.py          # ocr.sqlite.new を作って全件で検算する
-./scripts/ocr-compact.py --swap   # 検算が通ったら差し替える（旧は ocr.sqlite.bak-<日時> に退避）
-open /Applications/ContextCap.app
-```
+  移行したあとに backlog として読む。移行に使った `scripts/ocr-compact.py` は削除した。
+  git 履歴の 32f8101 にある（`git show 32f8101:scripts/ocr-compact.py`）。
+  旧形式の DB を移すときはそこから取り出し、アプリを止めて流す。検算だけなら引数なし、
+  差し替えは `--swap`（旧は `ocr.sqlite.bak-<日時>` に退避）
 
 ### スリープ復帰後に Vision が壊れる
 

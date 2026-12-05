@@ -281,7 +281,7 @@ final class Store {
     init(path: URL) throws {
         guard let store = OCRStore(url: path) else {
             throw NSError(domain: "ocr", code: 1, userInfo: [NSLocalizedDescriptionKey:
-                "開けない、または旧形式（先に scripts/ocr-compact.py で移行する）: \(path.path)"])
+                "開けない、または旧形式（先に schema 2 へ移行する）: \(path.path)"])
         }
         self.store = store
     }
