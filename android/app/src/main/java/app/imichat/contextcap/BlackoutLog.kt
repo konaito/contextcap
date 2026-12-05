@@ -14,14 +14,23 @@ import java.util.Date
 ///
 /// 書く値は `HHmmss_SSS` と固定の状態名だけなので、JSON は組み立てで足りる
 /// （`org.json` を使うと JVM unit test から検証できなくなる）。
+///
+/// **前回の状態はファイルから戻す。** サービスが作り直されると（sub のアクセシビリティの OFF/ON、
+/// `uiautomator` など）このインスタンスも作り直され、メモリの状態が消える。以前は消えたまま始めて、
+/// 黒の区間の end を書かずに次の黒で start を書いていた。回収分で start が 2 行続く 20 か所のうち
+/// 19 か所は、間に保存された画像があった（1 つのインスタンスなら最初の 1 枚で end を書く）。#38
+/// 最初の 1 枚で、その日以前で最も新しい blackouts.jsonl の最後の状態を読み、作り直さずに
+/// 続いた場合と同じ行を書く。macOS の BlackoutLog.swift は戻さない（実データに同じ形が無い）
 class BlackoutLog {
 
     private var lastDay: String? = null
     private var lastUninformative: Boolean? = null
+    private var restored = false
 
     /// 撮影 1 枚分。状態が前回と同じなら何も書かない。
     fun record(dayDir: File, date: Date, stem: String, uninformative: Boolean) {
         val day = CaptureFile.dayDirName(date)
+        if (!restored) restore(dayDir, day)
         val wasBlack = lastUninformative == true
         val dayRolled = lastDay != null && day != lastDay
 
@@ -44,9 +53,29 @@ class BlackoutLog {
             }
     }
 
+    /// 撮影の root の下で、`day` 以前で最も新しい blackouts.jsonl の最後に読めた状態を戻す。
+    /// 読めない行（途中で切れた行、行頭の NUL）は飛ばす。ファイルが無ければ何も戻さない
+    private fun restore(dayDir: File, day: String) {
+        restored = true
+        val latest = dayDir.parentFile
+            ?.listFiles { f -> f.isDirectory && DAY_DIR.matches(f.name) && f.name <= day }
+            ?.filter { File(it, FILE_NAME).isFile }
+            ?.maxByOrNull { it.name }
+            ?: return
+        val state = runCatching {
+            File(latest, FILE_NAME).useLines { lines ->
+                lines.mapNotNull { STATE.find(it)?.groupValues?.get(1) }.lastOrNull()
+            }
+        }.getOrNull() ?: return
+        lastDay = latest.name
+        lastUninformative = state == STATE_START
+    }
+
     companion object {
         const val FILE_NAME = "blackouts.jsonl"
         const val STATE_START = "start"
         const val STATE_END = "end"
+        private val DAY_DIR = Regex("""\d{4}-\d{2}-\d{2}""")
+        private val STATE = Regex(""""state":"(start|end)"\}""")
     }
 }

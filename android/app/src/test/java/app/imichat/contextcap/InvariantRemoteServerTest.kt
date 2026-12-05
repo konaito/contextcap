@@ -117,8 +117,13 @@ class InvariantRemoteServerTest {
         var granted = 0
         checkAll(PropTestConfig(iterations = 300), methods, paths, auths, queries) { m, p, a, q ->
             val status = request(port, "$m $p${q ?: ""} HTTP/1.1", a)
-            val hasToken = (a != null && a.lowercase().startsWith("bearer ") && a.substring(7).trim() == token) ||
-                (a == null || !a.lowercase().startsWith("bearer ")) &&
+            // サーバーはヘッダの値の前後の空白を落としてから `Bearer ` を探す。合鍵が空の
+            // `Bearer ` は `Bearer` になって Bearer として扱われず、クエリの合鍵で判定される。
+            // クエリに正しい合鍵があれば 200 で、正しい合鍵の無い要求に 200 を返したことにはならない。
+            // 以前の期待値は空白を落とさずに比べていて、この入力で落ちた（seed 1880447176449979899 など）
+            val h = a?.trim()
+            val hasToken = (h != null && h.lowercase().startsWith("bearer ") && h.substring(7).trim() == token) ||
+                (h == null || !h.lowercase().startsWith("bearer ")) &&
                 (q ?: "").removePrefix("?").split('&').firstOrNull { it.startsWith("token=") }?.substringAfter('=') == token
             if (status == 200) {
                 granted++

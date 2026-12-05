@@ -1,5 +1,7 @@
 // aa80f10: Retention の削除ガードが OcrLog.indexedStems（failed の行・途中で切れた行も含む）で、
 // 文字が取れていない画像まで消していた。消すとその画面の記録が何も残らない。
+// #40: 数値の欄で切れた行の後ろに次の行が改行なしで続くと、parseLine が 2 行を 1 件として読み、
+// 切れた行の画像を「文字が確定した」とみなして消していた。
 package app.imichat.contextcap.property
 
 import app.imichat.contextcap.Retention
@@ -39,7 +41,8 @@ class RetentionOcrGuardProperty {
             Arb.int(0, Int.MAX_VALUE),
             Arb.boolean(),
             Arb.string(0..20),
-        ) { raw, base, shuffleSeed, lastWithoutNewline, text ->
+            Arb.boolean(),
+        ) { raw, base, shuffleSeed, lastWithoutNewline, text, glueAfterTorn ->
             val unique = raw.distinctBy { it.offset }
             val shots = Fixtures.distinctShots(base.at, unique.map { it.offset })
             Fixtures.withTempRoot { root ->
@@ -50,28 +53,38 @@ class RetentionOcrGuardProperty {
                     .flatMap { (image, shot) -> image.rows.map { row -> Triple(shot, row, image.cutSeed) } }
                     .shuffled(java.util.Random(shuffleSeed.toLong()))
                     .groupBy { it.first.day }
+                // 切れた行に呑み込まれて読めない行。glueAfterTorn のとき、切れた行の後ろには
+                // 次の行が改行なしで続く（書き込み中に落ち、再起動後に追記した形。#40）
+                val swallowed = HashSet<Pair<String, Int>>()
                 for ((day, rows) in rowsByDay) {
                     val lines = rows.map { (shot, row, cutSeed) -> line(shot.stem, row, cutSeed, text) }
                     val sb = StringBuilder()
                     lines.forEachIndexed { i, l ->
                         sb.append(l)
-                        // 途中で切れた行の後ろに続きの行が改行なしで付く形は試さない。数値の途中で切れた行に
-                        // 次の行が続くと、parseLine は前の行の t と次の行の status を組み合わせて 1 行として読む
-                        // （2026-12-05 に戻り値で確かめた。Retention で実際に消えるところまでは見ていない）。
+                        val torn = rows[i].second == Row.TRUNCATED
+                        if (i > 0 && glueAfterTorn && rows[i - 1].second == Row.TRUNCATED) swallowed += day to i
                         // 切れた行が最後の行なら、改行なしで終わる（書き込み中に落ちた形）
                         val isLast = i == lines.lastIndex
-                        if (!(isLast && lastWithoutNewline && rows[i].second == Row.TRUNCATED)) sb.append('\n')
+                        val noNewline = torn && (if (isLast) lastWithoutNewline else glueAfterTorn)
+                        if (!noNewline) sb.append('\n')
                     }
                     Fixtures.appendRaw(root, day, sb.toString())
                 }
+                // 画像ごとに、読める ok か empty の行があるか
+                val securedStems = rowsByDay.flatMap { (day, rows) ->
+                    rows.withIndex()
+                        .filter { (i, r) -> (r.second == Row.OK || r.second == Row.EMPTY) && (day to i) !in swallowed }
+                        .map { it.value.first.stem to day }
+                }.toSet()
 
                 // 上限を 1 バイトにして、全部を容量超過として消しにいかせる
                 val now = shots.maxOf { it.epochMillis } + 3_600_000L
                 val result = Retention(root, budgetBytes = 1, now = { now }).sweep()
 
                 var expectedBlocked = 0
-                unique.zip(files).forEach { (image, file) ->
-                    val secured = image.rows.any { it == Row.OK || it == Row.EMPTY }
+                unique.zip(files).forEachIndexed { index, (image, file) ->
+                    val shot = shots[index]
+                    val secured = (shot.stem to shot.day) in securedStems
                     if (secured) {
                         assertTrue(!file.isFile, "文字が確定した画像が消えていない: ${file.name} ${image.rows}")
                     } else {
