@@ -60,7 +60,7 @@ class InvariantTailnetAddressTest {
     /// S6: 返すアドレスは、Tailscale の IPv6 を持つインターフェースに付いた 100.64.0.0/10 の IPv4。
     /// そういうアドレスがあれば null を返さない
     @Test
-    fun `S6 返すのは Tailscale のインターフェースの CGNAT の IPv4 だけ`() = property {
+    fun `S6 返すのは Tailscale のインターフェースの CGNAT の IPv4 だけ`() = invariantProperty {
         var found = 0
         checkAll(PropTestConfig(iterations = 5_000), ifaces) { list ->
             val got = TailnetAddress.pick(list)

@@ -31,9 +31,15 @@ from zoneinfo import ZoneInfo
 HOME = Path.home()
 DB = Path(os.environ.get("CONTEXTCAP_OCR_DB", HOME / "ContextCap-analysis" / "ocr.sqlite"))
 MAC_ROOT = HOME / "ContextCap"
-ANDROID_ROOTS = sorted((HOME / "ContextCap-analysis").glob("android-backup-*/ContextCap"))
-TZ = ZoneInfo("Asia/Tokyo")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+ANDROID_ROOTS = sorted((HOME / "ContextCap-analysis").glob("android-backup-*/ContextCap"))
+# 回収分どうしは同じ日を含む（2026-10-04 の 48 日は 10-21 にもある）。jsonl は日ごとに新しい回収分だけを数える
+ANDROID_DAYS: dict[str, Path] = {}
+for _root in ANDROID_ROOTS:
+    for _d in _root.iterdir():
+        if _d.is_dir() and DAY.fullmatch(_d.name):
+            ANDROID_DAYS[_d.name] = _d
+TZ = ZoneInfo("Asia/Tokyo")
 STEM = re.compile(r"\d{6}_\d{3}")
 NAME = re.compile(r"(\d{6}_\d{3})(?:\.g([123]))?\.jpg")
 
@@ -89,17 +95,31 @@ def check_db() -> None:
     # D3（重ならない）と D1（範囲の中は必ず含む）が成り立てば D2 と同値になる
     covered = one("SELECT sum(last_text - first_text + 1) FROM line_runs")
     pairs = one("SELECT count(*) FROM (SELECT DISTINCT t.id, j.value FROM texts t, json_each(t.line_ids) j)")
-    report("D2 Σ(範囲の長さ) = Σ(本文ごとの相異なる行数)", pairs, abs(covered - pairs), [(covered, pairs)])
-    # D1 は範囲の中の全本文を開く。全部だと 1,500 万範囲 × 平均の長さになるので、範囲を 2 万件抜き出す
-    sample = q("SELECT line_id, first_text, last_text FROM line_runs ORDER BY random() LIMIT 20000")
-    bad, checked = [], 0
-    for line_id, a, b in sample:
-        rows = q("SELECT id, line_ids FROM texts WHERE id BETWEEN ? AND ?", a, b)
-        checked += len(rows)
-        for tid, ids in rows:
-            if line_id not in json.loads(ids):
-                bad.append((line_id, tid))
-    report("D1 範囲の中のどの本文もその行を含む（範囲 2 万件を無作為抽出、中の本文は全部）", checked, len(bad), bad)
+    report("D2' Σ(範囲の長さ) = Σ(本文ごとの相異なる行数)", pairs, abs(covered - pairs), [(covered, pairs)])
+    # D1・D2 を全数で確かめる。本文を id 順に、範囲を first_text 順に 1 回ずつ流し、
+    # 本文 t の時点で「t を含む範囲を持つ行の集合」が「t の相異なる行の集合」と等しいかを見る。
+    # 等しくなければ、範囲の中に行を含まない本文がある（D1）か、どの範囲にも入らない行がある（D2）
+    runs = con.execute("SELECT first_text, last_text, line_id FROM line_runs ORDER BY first_text")
+    pending = runs.fetchone()
+    open_until: dict[int, int] = {}
+    bad1, bad2, checked = [], [], 0
+    for tid, ids in con.execute("SELECT id, line_ids FROM texts ORDER BY id"):
+        while pending is not None and pending[0] <= tid:
+            first, last, lid = pending
+            if first == tid:
+                open_until[lid] = last
+            pending = runs.fetchone()
+        want = set(json.loads(ids))
+        have = {lid for lid, last in open_until.items() if last >= tid}
+        checked += 1
+        if have - want:
+            bad1.append(tid)
+        if want - have:
+            bad2.append(tid)
+        if tid % 50_000 == 0:
+            open_until = {k: v for k, v in open_until.items() if v >= tid}
+    report("D1 範囲の中のどの本文もその行を含む（全本文）", checked, len(bad1), bad1)
+    report("D2 本文のどの行も範囲に入る（全本文）", checked, len(bad2), bad2)
 
     # D8 参照の整合
     report("D8a frames.text_id は texts にある", n_frames, one(
@@ -234,19 +254,23 @@ def check_files() -> None:
         report(f"F5 {root.relative_to(HOME)}: 日付ディレクトリ名が YYYY-MM-DD", names, len(bad_dir), bad_dir)
         report(f"F5 {root.relative_to(HOME)}: 画像の名前が HHmmss_SSS[.gN].jpg", names, len(bad_name), bad_name)
 
-    # L1 blackouts.jsonl は日ごとに start / end が交互（macOS と Android）。L2 日の先頭が end の日を数える
-    for root in [MAC_ROOT, *ANDROID_ROOTS]:
-        files = sorted(root.glob("*/blackouts.jsonl"))
-        lines, bad, leading_end = 0, [], 0
+    # L1 blackouts.jsonl は日ごとに start / end が交互（macOS と Android）。日の先頭が end の日も数える
+    groups = {"ContextCap（Mac）": sorted(MAC_ROOT.glob("*/blackouts.jsonl")),
+              "Android の回収分（日ごとに新しい方）": sorted(d / "blackouts.jsonl" for d in ANDROID_DAYS.values()
+                                                       if (d / "blackouts.jsonl").is_file())}
+    for label, files in groups.items():
+        lines, bad, leading_end, kinds = 0, [], 0, {}
         for f in files:
             states = [o.get("state") if o else None for o in jsonl(f)]
             lines += len(states)
             if states and states[0] == "end":
                 leading_end += 1
-            bad += [f.parent.name for a, b in zip(states, states[1:]) if a == b]
-        report(f"L1 {root.relative_to(HOME)}: blackouts.jsonl の start / end が日ごとに交互（{len(files)} 日）",
-               lines, len(bad), bad)
-        print(f"     日の先頭が end の日: {leading_end}")
+            for a, b in zip(states, states[1:]):
+                if a == b:
+                    bad.append(f.parent.name)
+                    kinds[a] = kinds.get(a, 0) + 1
+        report(f"L1 {label}: blackouts.jsonl の start / end が日ごとに交互（{len(files)} 日）", lines, len(bad), bad)
+        print(f"     続いた状態の内訳: {kinds} / 日の先頭が end の日: {leading_end}")
 
     # L4 gaps.jsonl（macOS のみ）: app_start で区切った中で、異常状態とそれを解く状態が交互。
     # L5 日の最初に出てくるのが解く側（その日のファイルだけでは始まりが分からない）の数
@@ -292,42 +316,49 @@ def check_files() -> None:
     report(f"L4 gaps.jsonl の異常状態と解く状態が交互（app_start で区切る、{len(files)} 日）", len(seq), len(bad), bad)
     print(f"     L5 日のファイルの中に始まりが無い解く行: {lead} / 0 時 5 分より後に書かれた carried over: {carried_late}")
 
-    # O ocr.jsonl（Android の回収分）: 壊れた行、同じ timeStem の重複、
-    # O2 textSecuredStems ⊆ indexedStems（Kotlin の判定を Python で写す。STEM_PATTERN と status）
+    # O ocr.jsonl（Android の回収分、日ごとに新しい方）: 壊れた行、同じ timeStem の重複、
+    # O2 textSecuredStems ⊆ indexedStems。json.loads で読むので、製品の parseFlatObject より厳しい。
+    # 2 行がつながった行は JSON として壊れるので、O2・O3 の形はここでは数えず、下で壊れた行の形を見る
     head = re.compile(r'^\{"t":"([^"]+)"')
-    for root in ANDROID_ROOTS:
-        files = sorted(root.glob("*/ocr.jsonl"))
-        lines, broken, dup, not_indexed = 0, 0, 0, 0
-        for f in files:
-            stems, indexed, secured = [], set(), set()
-            for raw in f.read_text(encoding="utf-8", errors="replace").splitlines():
-                lines += 1
-                m = head.match(raw)
-                if m:
-                    indexed.add(m.group(1))
-                try:
-                    o = json.loads(raw)
-                except json.JSONDecodeError:
-                    broken += 1
-                    continue
-                stems.append(o.get("t"))
-                if o.get("status") in ("ok", "empty"):
-                    secured.add(o.get("t"))
-            dup += len(stems) - len(set(stems))
-            not_indexed += len(secured - indexed)
-        report(f"O2 {root.relative_to(HOME)}: 文字が確定した stem は読んだ stem に含まれる（{len(files)} 日）",
-               lines, not_indexed)
-        print(f"     壊れた行: {broken} / 同じ timeStem の重複行: {dup}")
+    files = sorted(d / "ocr.jsonl" for d in ANDROID_DAYS.values() if (d / "ocr.jsonl").is_file())
+    lines, broken, dup, not_indexed, shapes = 0, [], 0, 0, []
+    for f in files:
+        stems, indexed, secured = [], set(), set()
+        for raw in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            lines += 1
+            m = head.match(raw)
+            if m:
+                indexed.add(m.group(1))
+            try:
+                o = json.loads(raw)
+            except json.JSONDecodeError:
+                broken.append(f.parent.name)
+                # 壊れた行の形: 1 行に何件の始まりがあるか、2 件目の前に最後に書けた欄の名前（本文は出さない）
+                starts = raw.count('{"t":"')
+                cut = raw.find('{"t":"', 1)
+                before = raw[:cut] if cut > 0 else raw
+                keys = re.findall(r'"(t|gen|w|h|bytes|lines|ms|status|text|err)":', before)
+                shapes.append((f.parent.name, starts, keys[-1] if keys else None, len(raw)))
+                continue
+            stems.append(o.get("t"))
+            if o.get("status") in ("ok", "empty"):
+                secured.add(o.get("t"))
+        dup += len(stems) - len(set(stems))
+        not_indexed += len(secured - indexed)
+    report(f"O2 Android の回収分: 文字が確定した stem は読んだ stem に含まれる（{len(files)} 日、JSON として読めた行）",
+           lines, not_indexed)
+    print(f"     壊れた行: {len(broken)} / 同じ timeStem の重複行: {dup}")
+    for day, starts, last_key, n in shapes:
+        print(f"     壊れた行の形: {day} 始まり {starts} 件 / 2 件目の前に最後に書けた欄 {last_key} / 長さ {n}")
 
     # L6 apps.jsonl は追記順に時刻が進む（AppUsageIndex は並べ直すので必須ではない。成り立つかだけ見る）
-    for root in ANDROID_ROOTS:
-        files = sorted(root.glob("*/apps.jsonl"))
-        n, back = 0, 0
-        for f in files:
-            ts = [o.get("t") for o in jsonl(f) if o]
-            n += len(ts)
-            back += sum(1 for a, b in zip(ts, ts[1:]) if b < a)
-        report(f"L6 {root.relative_to(HOME)}: apps.jsonl の t が追記順に増える（{len(files)} 日）", n, back)
+    files = sorted(d / "apps.jsonl" for d in ANDROID_DAYS.values() if (d / "apps.jsonl").is_file())
+    n, back = 0, 0
+    for f in files:
+        ts = [o.get("t") for o in jsonl(f) if o]
+        n += len(ts)
+        back += sum(1 for a, b in zip(ts, ts[1:]) if b < a)
+    report(f"L6 Android の回収分: apps.jsonl の t が追記順に増える（{len(files)} 日）", n, back)
 
 
 if __name__ == "__main__":

@@ -35,7 +35,7 @@ class InvariantLogsTest {
     /// L1: 撮影時刻が進む限り、1 日のファイルの中で start と end は交互に並ぶ（同じ状態が 2 行続かない）。
     /// L2: end の直前には必ず start がある。ただし日をまたいだ直後のファイルは end で始まりうる
     @Test
-    fun `L1 L2 blackouts_jsonl は日ごとに start と end が交互`() = property {
+    fun `L1 L2 blackouts_jsonl は日ごとに start と end が交互`() = invariantProperty {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
         var leadingEnd = 0
         checkAll(
@@ -74,7 +74,7 @@ class InvariantLogsTest {
 
     /// L3: packageAt(s) は「s 以前で最も新しい記録」のパッケージ。同じ時刻が並ぶときは後に書いた方
     @Test
-    fun `L3 AppUsageIndex は s 以前で最も新しい記録を返す`() = property {
+    fun `L3 AppUsageIndex は s 以前で最も新しい記録を返す`() = invariantProperty {
         checkAll(
             PropTestConfig(iterations = 3_000),
             Arb.list(Arb.bind(stems, Arb.element("a", "b", "c")) { s, p -> AppUsageIndex.Entry(s, p, null) }, 0..20),
@@ -91,7 +91,7 @@ class InvariantLogsTest {
     /// F4: 夏時間の無い TZ では、StatsStore.rescan の最古・最新は全ファイルの撮影時刻の最小・最大と一致する。
     /// rescan は名前の文字列順で最古・最新を選び、パースを 2 回に減らしている（F2 に依存）
     @Test
-    fun `F4 StatsStore の最古・最新は撮影時刻の最小・最大`() = property {
+    fun `F4 StatsStore の最古・最新は撮影時刻の最小・最大`() = invariantProperty {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
         checkAll(
             PropTestConfig(iterations = 300),

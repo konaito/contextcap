@@ -35,7 +35,7 @@ class InvariantRetentionTest {
     private val now = 1_791_601_200_000L
 
     @Test
-    fun `R1 R2 R3 R4 削除は OCR 済みの古い順で、残りは保持期間内かつ上限以下`() = property {
+    fun `R1 R2 R3 R4 削除は OCR 済みの古い順で、残りは保持期間内かつ上限以下`() = invariantProperty {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
         checkAll(
             PropTestConfig(iterations = 400),
@@ -85,16 +85,6 @@ class InvariantRetentionTest {
             } finally {
                 root.deleteRecursively()
             }
-        }
-    }
-
-    /// R5（モデルの証明は scripts/invariants/proofs.py）: 下げる先は上限を超えず、負にもならない
-    @Test
-    fun `R5 下げる先は 0 以上で上限以下`() = property {
-        checkAll(PropTestConfig(iterations = 10_000), Arb.int(0, Int.MAX_VALUE)) { gb ->
-            val budget = gb.toLong() * 1_000L
-            val target = budget / 10 * Retention.LOW_WATERMARK_TENTHS
-            assertTrue(target in 0..budget)
         }
     }
 }

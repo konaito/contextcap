@@ -34,7 +34,9 @@ private let invStart = Date(timeIntervalSince1970: 1_791_558_000)
     /// L1（macOS）: 撮影時刻が進む限り、1 日のファイルの中で start と end は交互（Kotlin 側と同じ性質）
     @Test func blackoutStatesAlternatePerDay() async {
         let frames = zip(Gen.int(in: 1...21_600), Gen.bool).array(of: 0...60)
+        var runs = 0
         await propertyCheck(count: 300, input: frames) { frames in
+            runs += 1
             let root = InvRoot()
             let log = BlackoutLog()
             var t = invStart
@@ -48,6 +50,7 @@ private let invStart = Date(timeIntervalSince1970: 1_791_558_000)
                 #expect(zip(states, states.dropFirst()).allSatisfy { $0 != $1 }, "\(day): \(states)")
             }
         }
+        #expect(runs == 300)
     }
 
     /// L4: 1 つの GapLog の中では、異常状態 X とそれを解く状態は日をまたいでも交互に出る
@@ -57,7 +60,9 @@ private let invStart = Date(timeIntervalSince1970: 1_791_558_000)
                                       .captureFailed, .captureOk, .appStart]
         var carriedTotal = 0
         let events = zip(Gen.int(in: 1...21_600), Gen.int(in: 0...(states.count - 1)).map { states[$0] }).array(of: 0...60)
+        var runs = 0
         await propertyCheck(count: 300, input: events) { events in
+            runs += 1
             let root = InvRoot()
             let log = GapLog(root: root.url)
             var t = invStart
@@ -93,6 +98,7 @@ private let invStart = Date(timeIntervalSince1970: 1_791_558_000)
         }
         // 日をまたいだ書き直しの分岐にも届いていること
         #expect(carriedTotal > 0)
+        #expect(runs == 300)
     }
 
     /// L5 の反例: 「日ごとのファイルだけ見れば区間が復元できる」（GapLog の文書）が成り立たない。

@@ -52,7 +52,7 @@ class InvariantOcrLogTest {
     }
 
     @Test
-    fun `O1 append した行は parseLine で同じ値に戻る（ファイルを通しても）`() = property {
+    fun `O1 append した行は parseLine で同じ値に戻る（ファイルを通しても）`() = invariantProperty {
         checkAll(PropTestConfig(iterations = 3_000), entries) { e ->
             val f = File(dir, OcrLog.FILE_NAME)
             f.delete()
@@ -76,7 +76,7 @@ class InvariantOcrLogTest {
     /// textSecuredStems ⊆ indexedStems。つまり削除してよいと判断した画像は、必ず「読んだ」扱いで、
     /// 読み直しの対象からも外れている
     @Test
-    fun `O2 途中で切れた書き込みがあっても textSecuredStems は indexedStems に含まれる`() = property {
+    fun `O2 途中で切れた書き込みがあっても textSecuredStems は indexedStems に含まれる`() = invariantProperty {
         checkAll(
             PropTestConfig(iterations = 1_000),
             Arb.list(Arb.bind(entries, Arb.boolean(), Arb.int(0, 10_000)) { e, torn, cut -> Triple(e, torn, cut) }, 0..8),

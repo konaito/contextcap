@@ -36,7 +36,7 @@ class InvariantFrameBlacknessTest {
 
     /// B2: 画素を暗くしても（各チャンネルを下げても）「情報なし」は「情報あり」に変わらない
     @Test
-    fun `B2 暗くする向きに単調`() = property {
+    fun `B2 暗くする向きに単調`() = invariantProperty {
         var flipped = 0
         checkAll(
             PropTestConfig(iterations = 2_000),
@@ -64,7 +64,7 @@ class InvariantFrameBlacknessTest {
 
     /// B3: 足りない配列や負の大きさでは例外を出さず false（ただし下の反例を参照）
     @Test
-    fun `B3 大きさが合わない入力は false`() = property {
+    fun `B3 大きさが合わない入力は false`() = invariantProperty {
         checkAll(PropTestConfig(iterations = 2_000), Arb.int(-5, 50), Arb.int(-5, 50), Arb.intArray(Arb.int(0, 100), Arb.int())) { w, h, px ->
             if (w <= 0 || h <= 0 || px.size < w * h) assertEquals(false, FrameBlackness.isUninformative(px, w, h))
         }

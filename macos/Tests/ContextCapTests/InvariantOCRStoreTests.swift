@@ -55,7 +55,9 @@ private let textsGen = textGen.array(of: 1...4).array(of: 1...12).map { pool -> 
 
     /// D1〜D6: 任意の本文の列を insert した後の DB が満たす条件
     @Test func lineRunsAreSoundCompleteAndDisjoint() async {
+        var runs = 0
         await propertyCheck(count: 150, input: textsGen) { texts in
+            runs += 1
             let db = InvDB()
             do {
                 let store = OCRStore(url: db.url)!
@@ -99,6 +101,7 @@ private let textsGen = textGen.array(of: 1...4).array(of: 1...12).map { pool -> 
                 #expect(got == want, "\(word)")
             }
         }
+        #expect(runs == 150)
     }
 
     /// D6 の補足（反例ではなく非対称）: 3 文字以上は FTS5 trigram で大文字小文字を区別せず、

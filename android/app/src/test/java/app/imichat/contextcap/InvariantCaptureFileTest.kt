@@ -29,7 +29,7 @@ class InvariantCaptureFileTest {
     private fun pathOf(d: Date) = File("/root/${CaptureFile.dayDirName(d)}/${CaptureFile.timeStem(d)}.jpg")
 
     @Test
-    fun `F1 夏時間の無い TZ では名前から撮影時刻へ戻せる`() = property {
+    fun `F1 夏時間の無い TZ では名前から撮影時刻へ戻せる`() = invariantProperty {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
         checkAll(PropTestConfig(iterations = 5_000), instants) { ms ->
             assertEquals(ms, CaptureFile.captureDateOf(pathOf(Date(ms)))?.time)
@@ -37,7 +37,7 @@ class InvariantCaptureFileTest {
     }
 
     @Test
-    fun `F2 夏時間の無い TZ では名前の辞書順が撮影時刻の順`() = property {
+    fun `F2 夏時間の無い TZ では名前の辞書順が撮影時刻の順`() = invariantProperty {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
         checkAll(PropTestConfig(iterations = 5_000), instants, instants) { a, b ->
             val ka = "${CaptureFile.dayDirName(Date(a))} ${CaptureFile.timeStem(Date(a))}"
@@ -71,12 +71,15 @@ class InvariantCaptureFileTest {
         val d = CaptureFile.captureDateOf(odd)
         assertNotNull(d)
         assertEquals("2026-01-05", CaptureFile.dayDirName(d))
+        // 末尾に余分な文字がある名前も受け付ける（SimpleDateFormat.parse は先頭から読めた所で止まる）
+        val trailing = CaptureFile.captureDateOf(File("/root/2026-01-05/120000_000x.jpg"))
+        assertEquals(CaptureFile.captureDateOf(File("/root/2026-01-05/120000_000.jpg")), trailing)
     }
 
     /// F3 の正の側: 受け付けた名前は、時刻に戻してまた名前にすると同じ値の時刻を指す。
     /// 規約どおりの名前（2 桁・3 桁の数字の組）だけを生成すると必ず往復する
     @Test
-    fun `F3 規約どおりの名前は往復する`() = property {
+    fun `F3 規約どおりの名前は往復する`() = invariantProperty {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
         checkAll(
             PropTestConfig(iterations = 5_000),

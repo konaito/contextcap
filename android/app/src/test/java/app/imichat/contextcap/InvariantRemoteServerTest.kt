@@ -54,7 +54,7 @@ class InvariantRemoteServerTest {
     private val paths = Arb.list(segments, 0..6).map { "/" + it.joinToString("/") }
 
     @Test
-    fun `S1 resolve が返すのは root の下の、tmp でないものだけ`() = property {
+    fun `S1 resolve が返すのは root の下の、tmp でないものだけ`() = invariantProperty {
         val s = RemoteServer(root, 0, { loopback }, token, isLocalPeer = { false })
         server = s
         val rootCanonical = root.canonicalFile
@@ -106,7 +106,7 @@ class InvariantRemoteServerTest {
     /// S2: どんな要求を送っても木は変わらない（読み取り専用）。
     /// S3: 正しい合鍵が無い要求に 200 を返さない
     @Test
-    fun `S2 S3 どの要求でも木は変わらず、合鍵なしでは 200 を返さない`() = property {
+    fun `S2 S3 どの要求でも木は変わらず、合鍵なしでは 200 を返さない`() = invariantProperty {
         val port = startOnLoopback()
         val before = snapshot()
         val methods = Arb.element("GET", "HEAD", "PUT", "POST", "DELETE", "PATCH", "MOVE", "MKCOL", "get", "OPTIONS")
@@ -132,7 +132,7 @@ class InvariantRemoteServerTest {
     }
 
     @Test
-    fun `S4 合鍵は 43 文字の base64url で、URL にそのまま載る`() = property {
+    fun `S4 合鍵は 43 文字の base64url で、URL にそのまま載る`() = invariantProperty {
         checkAll(PropTestConfig(iterations = 2_000), Arb.long(0, 1_000_000)) { seed ->
             val random = SecureRandom.getInstance("SHA1PRNG").apply { setSeed(seed) }
             val t = RemoteAccess.newToken(random)

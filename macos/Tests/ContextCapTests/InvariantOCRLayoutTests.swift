@@ -40,9 +40,11 @@ private func invChars(_ s: some Sequence<String>) -> [Character] {
     /// Y1: 並べ替えで文字が欠けも増えもしない（空白だけの行は落ちる）。
     /// Y2: 出力の行数は、空白だけでない入力行から joinRows がつないだ行の数と同じ
     @Test func layoutKeepsEveryCharacter() async {
+        var runs = 0
         await propertyCheck(count: 120, input: lineGen.array(of: 0...25),
                             Gen.int(in: 0...639).array(of: 0...3), Gen.int(in: 0...439).array(of: 0...2),
                             Gen.bool) { lines, vs, hs, withBorders in
+            runs += 1
             let borders = withBorders ? BorderMap(image: invScreen(vertical: vs, horizontal: hs)) : nil
             let joined = joinRows(lines, borders: borders)
             let blocks = readingOrder(groupLines(joined, borders: borders), borders: borders)
@@ -53,6 +55,7 @@ private func invChars(_ s: some Sequence<String>) -> [Character] {
             let text = blocks.map { $0.map(\.text).joined(separator: "\n") }.joined(separator: "\n\n")
             #expect(text.split(separator: "\n", omittingEmptySubsequences: true).count == out.count)
         }
+        #expect(runs == 120)
     }
 
     /// Y3: 画像の外にはみ出した箱や、細すぎる・大きすぎる箱でも落ちない（境目の地図の添字が範囲内）
@@ -61,12 +64,15 @@ private func invChars(_ s: some Sequence<String>) -> [Character] {
                        Gen.int(in: 0...3000), Gen.int(in: 0...3000))
             .map { x, y, w, h in CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h)) }
         let map = BorderMap(image: invScreen(vertical: [100, 320], horizontal: [200]))!
+        var runs = 0
         await propertyCheck(count: 500, input: rect, rect) { a, b in
+            runs += 1
             _ = map.separates(a, b)
             _ = map.separates(left: a, right: b)
             _ = map.verticalBorders(through: a)
             _ = map.verticalLine(x0: a.minX, x1: b.maxX, y0: a.minY, y1: b.maxY)
             _ = map.horizontalLine(y0: a.minY, y1: b.maxY, x0: a.minX, x1: b.maxX)
         }
+        #expect(runs == 500)
     }
 }

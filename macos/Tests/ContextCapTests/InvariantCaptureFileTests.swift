@@ -15,6 +15,11 @@ import Testing
         if let d { #expect(CaptureFile.dayDirName(d) == "2026-01-05") }
     }
 
+    /// F3（macOS）: 末尾に余分な文字がある名前は nil。Kotlin 側は受け付ける（2 実装の食い違い）
+    @Test func captureDateRejectsTrailingCharacters() {
+        #expect(CaptureFile.captureDate(of: URL(fileURLWithPath: "/root/2026-01-05/120000_000x.jpg")) == nil)
+    }
+
     /// B3 の反例（macOS）: width × height が Int を超えると、検査の掛け算で桁あふれのトラップが起き、
     /// プロセスが落ちる。Kotlin 側は配列の外を読んで例外。呼び出し側は 160px 以下なので撮影の経路では起きない
     @Test func blacknessTrapsOnOverflowingSize() async {
