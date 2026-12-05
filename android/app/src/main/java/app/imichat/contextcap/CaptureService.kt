@@ -273,8 +273,9 @@ class CaptureService : AccessibilityService() {
             worker,
             object : TakeScreenshotCallback {
                 override fun onSuccess(screenshot: ScreenshotResult) {
+                    var bitmap: Bitmap? = null
                     try {
-                        val bitmap = Bitmap.wrapHardwareBuffer(
+                        bitmap = Bitmap.wrapHardwareBuffer(
                             screenshot.hardwareBuffer,
                             screenshot.colorSpace,
                         )
@@ -300,6 +301,9 @@ class CaptureService : AccessibilityService() {
                     } catch (e: Exception) {
                         Log.w(TAG, "save failed", e)
                     } finally {
+                        // 包んだ Bitmap も画面 1 枚分のバッファを参照している。recycle しないと
+                        // GC が回るまで手放さない（hardwareBuffer.close() は自分の参照を外すだけ）
+                        bitmap?.recycle()
                         // 解放しないとバッファが枯渇して以降の撮影が全部落ちる
                         screenshot.hardwareBuffer.close()
                         handler.post { scheduleNext() }

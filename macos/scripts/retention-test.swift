@@ -20,8 +20,18 @@ struct RetentionTest {
     }
 
     static func main() async {
+        var failures = 0
+        // 全期間のキーを渡す形と、走査した日のキーだけを引く形（アプリが使う）で同じ結果になること
+        failures += await run(byDay: false)
+        failures += await run(byDay: true)
+        if failures > 0 { print("\n\(failures) 件 FAIL"); exit(1) }
+        print("\n全部通った")
+    }
+
+    static func run(byDay: Bool) async -> Int {
+        print(byDay ? "sweep(indexedKeysFor:)" : "sweep(indexedKeys:)")
         let root = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("retention-test-\(ProcessInfo.processInfo.processIdentifier)")
+            .appendingPathComponent("retention-test-\(ProcessInfo.processInfo.processIdentifier)-\(byDay)")
 
         let oldDay = dayString(daysAgo: 10)   // 3 日を大きく超える
         let newDay = dayString(daysAgo: 0)    // 保持期間内
@@ -44,7 +54,20 @@ struct RetentionTest {
             "\(day4)/120000_000",
         ]
 
-        let result = await Retention(root: root).sweep(indexedKeys: indexed)
+        // jpg の無い日（gaps.jsonl だけ残った日）のキー。引く対象に入らないこと
+        let emptyDay = dayString(daysAgo: 30)
+        let emptyDir = root.appendingPathComponent(emptyDay)
+        try! FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+        try! Data("{}\n".utf8).write(to: emptyDir.appendingPathComponent("gaps.jsonl"))
+        let allKeys = indexed.union(["\(emptyDay)/120000_000"])
+
+        var askedDays: Set<String> = []
+        let result = byDay
+            ? await Retention(root: root).sweep(indexedKeysFor: { days in
+                askedDays = days
+                return allKeys.filter { days.contains(String($0.prefix(10))) }
+            })
+            : await Retention(root: root).sweep(indexedKeys: allKeys)
         func exists(_ u: URL) -> Bool { FileManager.default.fileExists(atPath: u.path) }
 
         var failures = 0
@@ -61,9 +84,11 @@ struct RetentionTest {
         check("2 日前・OCR済み は残る（72h 以内）", exists(within), true)
         check("4 日前・OCR済み は消える（72h 超）", exists(beyond), false)
         check("blockedByOCR が 1",           result?.blockedByOCR == 1, true)
+        if byDay {
+            check("引く日は jpg のある日だけ", askedDays == [oldDay, newDay, day2, day4], true)
+        }
 
         try? FileManager.default.removeItem(at: root)
-        if failures > 0 { print("\n\(failures) 件 FAIL"); exit(1) }
-        print("\n全部通った")
+        return failures
     }
 }

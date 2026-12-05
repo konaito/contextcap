@@ -40,7 +40,8 @@ private let ageHoursGen = Gen<Int?>.element(of: [1, 12, 47, 96, 120, 300, 700]).
             }
 
             let indexer = OCRIndexer(databaseURL: tmp.database)
-            _ = await Retention(root: tmp.captures).sweep(indexedKeys: indexer.indexedKeys())
+            // アプリと同じく、走査で見つかった jpg の日のキーだけを引く
+            _ = await Retention(root: tmp.captures).sweep(indexedKeysFor: { indexer.indexedKeys(days: $0) })
 
             for (url, item) in zip(urls, items) {
                 let textSecured = item.0 == .ok || item.0 == .empty

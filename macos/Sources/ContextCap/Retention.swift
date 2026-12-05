@@ -52,6 +52,7 @@ actor Retention {
         let url: URL
         let size: Int64
         let date: Date
+        let day: String
         let key: String
     }
 
@@ -66,8 +67,16 @@ actor Retention {
     /// `indexedKeys` は「OCR 済みの "day/base" 集合」。OCRIndexer から受け取る。
     /// 呼び出しごとに 1 回だけ取るので、パス中に増えた分は次回に回る（安全側）。
     func sweep(indexedKeys: Set<String>) -> RetentionResult? {
+        sweep(indexedKeysFor: { _ in indexedKeys })
+    }
+
+    /// `indexedKeysFor` は「走査で見つかった画像の日（`YYYY-MM-DD`）の集合」を受け取り、
+    /// その日の OCR 済みキーを返す。全期間のキー（2026-12-05 に 82 万件・115MB）を作らないため。
+    /// 走査の後で取るので、走査中に OCR が済んだ分も消せる側に入る（消してよいのは OCR 済みだけなので安全側）
+    func sweep(indexedKeysFor lookup: (Set<String>) -> Set<String>) -> RetentionResult? {
         let entries = scan()
         guard !entries.isEmpty else { return nil }
+        let indexedKeys = lookup(Set(entries.map(\.day)))
 
         var result = RetentionResult()
         var total = entries.reduce(Int64(0)) { $0 + $1.size }
@@ -119,6 +128,7 @@ actor Retention {
                 size: Int64(values.fileSize ?? 0),
                 // 撮影時刻はファイル属性ではなくパスから読む（保存形式の契約）
                 date: CaptureFile.captureDate(of: url) ?? values.creationDate ?? .distantPast,
+                day: day,
                 key: "\(day)/\(base)"
             ))
         }

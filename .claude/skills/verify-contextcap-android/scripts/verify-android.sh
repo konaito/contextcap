@@ -25,9 +25,15 @@ first() { awk -v re="$1" '$0 ~ re && !f { sub(/^ +/, ""); print; f=1 }'; }
 
 require_device() {
   local n
+  # USB と Tailscale（adb tcpip）の両方でつないでいると 2 台に見える。ANDROID_SERIAL で 1 台を選ぶ（adb が読む）
+  if [ -n "${ANDROID_SERIAL:-}" ]; then
+    adb devices | awk -v s="$ANDROID_SERIAL" 'NR>1 && $1==s && $2=="device" {f=1} END {exit !f}' && return
+    echo "FAIL: ANDROID_SERIAL=${ANDROID_SERIAL} が adb devices に無い" >&2
+    exit 2
+  fi
   n=$(adb devices | awk 'NR>1 && $2=="device"' | wc -l | tr -d ' ')
   if [ "$n" != "1" ]; then
-    echo "FAIL: adb の端末が 1 台ではない（$n 台）。adb devices を見る" >&2
+    echo "FAIL: adb の端末が 1 台ではない（$n 台）。adb devices を見て、ANDROID_SERIAL で 1 台を選ぶ" >&2
     exit 2
   fi
 }
@@ -57,7 +63,7 @@ doctor() {
     echo "time: $(date '+%F %T')"
     echo "version: $(sh_ dumpsys package $PKG | first versionName) $(sh_ dumpsys package $PKG | first lastUpdateTime)"
     echo "pid: ${pid:-（なし）}"
-    echo "enabled_has_capture: $(grep -q "$PKG/.CaptureService" <<<"$enabled" && echo yes || echo no)"
+    echo "enabled_has_capture: $(grep -qE "$PKG/(\.|$PKG\.)CaptureService" <<<"$enabled" && echo yes || echo no)"
     echo "$(crashed_services)"
     echo "$wake"
     echo "latest_jpg: $(latest_jpg)"
@@ -65,7 +71,7 @@ doctor() {
   } | tee "$RUN_DIR/doctor.txt"
   local ok=1
   [ -n "$pid" ] || { echo "FAIL: プロセスが無い"; ok=0; }
-  grep -q "$PKG/.CaptureService" <<<"$enabled" || { echo "FAIL: アクセシビリティで有効になっていない"; ok=0; }
+  grep -qE "$PKG/(\.|$PKG\.)CaptureService" <<<"$enabled" || { echo "FAIL: アクセシビリティで有効になっていない"; ok=0; }
   grep -q "$PKG" <<<"$(crashed_services)" && { echo "FAIL: Crashed services に入っている（システムは付け直さない）"; ok=0; }
   [ $ok = 1 ] && echo "PASS: doctor" || return 1
 }

@@ -162,9 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let indexer = self.indexer!
         Task.detached(priority: .utility) {
             // OCR 済みキーの取得は indexer のキュー上で走る。OCR 中なら待たされるが、
-            // 削除は 5 分に 1 回でよいので急がない
-            let keys = indexer.indexedKeys()
-            let result = await retention.sweep(indexedKeys: keys)
+            // 削除は 5 分に 1 回でよいので急がない。キーは画像がある日の分だけ取る
+            let result = await retention.sweep(indexedKeysFor: { indexer.indexedKeys(days: $0) })
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.sweeping = false

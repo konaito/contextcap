@@ -80,12 +80,12 @@ final class Counter: @unchecked Sendable {
 }
 
 /// OCR のキューに積まれた仕事が全部終わるまで待つ。
-/// `indexedKeys()` は同じシリアルキューで `sync` するので、それより前に積まれた仕事
+/// `indexedKeys(days:)` は同じシリアルキューで `sync` するので、それより前に積まれた仕事
 /// （reconcile の走査、そこから積まれる消化）が終わってから返る。消化は reconcile の中から
 /// 積まれるので 2 回呼ぶ
 func waitForOCRQueue(_ indexer: OCRIndexer) {
-    _ = indexer.indexedKeys()
-    _ = indexer.indexedKeys()
+    _ = indexer.indexedKeys(days: [])
+    _ = indexer.indexedKeys(days: [])
 }
 
 /// 画像として読めない中身。`OCRIndexer.process` は Vision に渡す前にデコードで失敗し、
