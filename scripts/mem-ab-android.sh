@@ -24,15 +24,20 @@ sh_() { adb shell "$@" | tr -d '\r'; }
 today() { date +%Y-%m-%d; }
 latest_jpg() { sh_ "ls $ROOT_ON_DEVICE/$(today) 2>/dev/null" | grep '\.jpg$' | sort | tail -1; }
 ocr_lines() { sh_ "cat $ROOT_ON_DEVICE/$(today)/ocr.jsonl 2>/dev/null | wc -l" | tr -d ' '; }
+# failed の行も行数には入るので別に数える（Android は failed を読み直さない）
+ocr_failed() { sh_ "grep -c '\"status\":\"failed\"' $ROOT_ON_DEVICE/$(today)/ocr.jsonl 2>/dev/null || true" | tr -d ' '; }
 
 sample() {  # run, side, phase
   local m total native java gfx
   m=$(adb shell dumpsys meminfo "$PKG" | tr -d '\r')
-  total=$(printf '%s\n' "$m" | awk '/TOTAL PSS:/ { print $3; exit }')
-  native=$(printf '%s\n' "$m" | awk '/^ *Native Heap:/ { print $3; exit }')
-  java=$(printf '%s\n' "$m" | awk '/^ *Java Heap:/ { print $3; exit }')
-  gfx=$(printf '%s\n' "$m" | awk '/^ *Graphics:/ { print $2; exit }')
-  echo "$1,$2,$3,$(date +%s),${total:-},${native:-},${java:-},${gfx:-}" >> "$OUT/samples.csv"
+  total=$(printf '%s\n' "$m" | awk '/TOTAL PSS:/ && !f { print $3; f=1 }')
+  native=$(printf '%s\n' "$m" | awk '/^ *Native Heap:/ && !f { print $3; f=1 }')
+  java=$(printf '%s\n' "$m" | awk '/^ *Java Heap:/ && !f { print $3; f=1 }')
+  gfx=$(printf '%s\n' "$m" | awk '/^ *Graphics:/ && !f { print $2; f=1 }')
+  # 画面が点いているか（Awake の行だけを比べる）と、電源が本当につながっているか（本人が抜くことがある）
+  wake=$(sh_ 'dumpsys power' | awk -F= '/mWakefulness=/ && !f {print $2; f=1}')
+  ac=$(sh_ 'dumpsys battery' | awk '/powered: true/ {p=1} END {print p ? 1 : 0}')
+  echo "$1,$2,$3,$(date +%s),${total:-},${native:-},${java:-},${gfx:-},${wake},${ac}" >> "$OUT/samples.csv"
 }
 
 install_and_wait() {
@@ -45,8 +50,8 @@ install_and_wait() {
   echo "WARN: 60 秒待っても新しい jpg が無い（画面が消えている？）" >&2
 }
 
-echo "run,side,phase,epoch,total_pss_kb,native_pss_kb,java_pss_kb,graphics_pss_kb" > "$OUT/samples.csv"
-echo "run,side,apk_sha,ocr_lines_before,ocr_lines_after,jpg_after,wakefulness" > "$OUT/runs.csv"
+echo "run,side,phase,epoch,total_pss_kb,native_pss_kb,java_pss_kb,graphics_pss_kb,wakefulness,powered" > "$OUT/samples.csv"
+echo "run,side,apk_sha,ocr_lines_before,ocr_lines_after,ocr_failed_after,jpg_after,wakefulness" > "$OUT/runs.csv"
 run=0
 for i in $(seq 1 "$PAIRS"); do
   for side in A B; do
@@ -60,7 +65,7 @@ for i in $(seq 1 "$PAIRS"); do
     end=$(( $(date +%s) + SECS ))
     while [ "$(date +%s)" -lt "$end" ]; do sample "$run" "$side" unplugged; sleep 10; done
     adb shell dumpsys battery reset
-    echo "$run,$side,$(shasum -a 256 "$apk" | cut -c1-12),$o0,$(ocr_lines),$(latest_jpg),$(sh_ 'dumpsys power' | awk -F= '/mWakefulness=/{print $2; exit}')" >> "$OUT/runs.csv"
+    echo "$run,$side,$(shasum -a 256 "$apk" | cut -c1-12),$o0,$(ocr_lines),$(ocr_failed),$(latest_jpg),$(sh_ 'dumpsys power' | awk -F= '/mWakefulness=/ && !f {print $2; f=1}')" >> "$OUT/runs.csv"
     tail -1 "$OUT/runs.csv"
   done
 done
@@ -71,11 +76,11 @@ if [ -n "$RESTORE" ]; then
   echo "restored $(shasum -a 256 "$RESTORE" | cut -c1-12) latest_jpg $(latest_jpg)" | tee "$OUT/restore.txt"
 fi
 
-# 側ごと・電源状態ごとの中央値（KB）
+# 側ごと・電源状態ごとの中央値（KB）。画面が点いていた（Awake）行だけ
 for phase in plugged unplugged; do
   for side in A B; do
     for col in 5 6 8; do
-      awk -F, -v p="$phase" -v s="$side" -v c="$col" 'NR>1 && $2==s && $3==p {print $c}' "$OUT/samples.csv" | sort -n \
+      awk -F, -v p="$phase" -v s="$side" -v c="$col" 'NR>1 && $2==s && $3==p && $9=="Awake" {print $c}' "$OUT/samples.csv" | sort -n \
         | awk -v p="$phase" -v s="$side" -v c="$col" '{a[NR]=$1} END {if (NR) printf "%s %s %s median %d min %d max %d n %d\n", p, s, (c==5?"total":(c==6?"native":"graphics")), a[int((NR+1)/2)], a[1], a[NR], NR}'
     done
   done
