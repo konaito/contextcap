@@ -1,7 +1,8 @@
 # 暗黙の不変条件
 
 コードが黙って前提にしている条件を並べ、1 件ずつ成り立つ証拠か破れる反例を付けた一覧。
-調べたのは 2026-12-05 の `main`（8c2f5b7）。反例は直していない。
+調べたのは 2026-12-05 の `main`（8c2f5b7）。反例はこの調査では直していない。
+F3 と、F1 のうち同じ名前の上書きは、後で PR #48 で直した。
 
 ## 結果の区分
 
@@ -21,6 +22,7 @@
 | 成立 | どの確かめ方でも破れなかった |
 | 反例 | 破れる入力を見つけた。再現の試験かコマンドを添える |
 | 未確認 | 確かめる手段を持っていない |
+| 直した | 反例を見つけた後に直した。直した PR と、直す前に落ちて直した後に通った試験を各行に書く |
 
 「契約の外」は、撮影の経路では作られない入力で破れるもの。実害の見込みは各行に書く。
 
@@ -77,25 +79,30 @@ failed と壊れた行を削除の判断に使わない件、同じ端末から�
 
 | ID | 場所 | 条件 | 依存しているコード | 確かめ方 | 結果 |
 |---|---|---|---|---|---|
-| F1 | `CaptureFile`（両方） | 名前から撮影時刻へ戻すと元の時刻（ミリ秒）になる | `Retention` の古さの判定、`frames.ts` | 試験 5,000 回（Asia/Tokyo、2020〜2040 年） | 反例 [#35](https://github.com/konaito/contextcap/issues/35)。夏時間の無い TZ では成立 |
+| F1 | `CaptureFile`（両方） | 名前から撮影時刻へ戻すと元の時刻（ミリ秒）になる | `Retention` の古さの判定、`frames.ts` | 試験 5,000 回（Asia/Tokyo、2020〜2040 年） | 反例 [#35](https://github.com/konaito/contextcap/issues/35)。夏時間の無い TZ では成立。同じ名前による上書きは直した（PR #48）。名前から片方の時刻しか戻らない点は残る |
 | F2 | `CaptureFile`（両方） | 名前の文字列順が撮影時刻の順 | `StatsStore.rescan`、`AppUsageIndex`、`CaptureBrowser`、`RemoteServer.listing` | 試験 5,000 組（Asia/Tokyo） | 反例 [#35](https://github.com/konaito/contextcap/issues/35)。夏時間の無い TZ では成立 |
-| F3 | `CaptureFile.captureDate(Of)` | 規約外の名前なら nil / null（文書の約束） | 文書だけ | 試験 5,000 回（規約どおりの名前は往復する）。規約外の名前を両方に入れて比べた | 反例 [#36](https://github.com/konaito/contextcap/issues/36)。契約の外 |
+| F3 | `CaptureFile.captureDate(Of)` | 規約外の名前なら nil / null（文書の約束） | 文書だけ | 試験 5,000 回（規約どおりの名前は往復する）。規約外の名前 19 件と規約どおりの名前 6 件の同じ表を両方に入れた。実データ 945,644 件を両方の実装に通した | 直した（PR #48、[#36](https://github.com/konaito/contextcap/issues/36)） |
 | F4 | `StatsStore.rescan` | 最古・最新が全画像の撮影時刻の最小・最大 | ホーム画面の期間の表示 | 試験 300 回（Asia/Tokyo） | 反例 [#35](https://github.com/konaito/contextcap/issues/35)。夏時間の無い TZ では成立 |
 | F5 | 実ファイル | 日付ディレクトリと画像の名前が規約どおり | F1〜F4 の全部 | 実データ: Mac 30,320 枚、Android の回収分 43,586 枚 | 成立 |
 | F6 | `frames` | `day`・`base`・`gen`・`ts` が `path` の名前と一致する（`ts` は Asia/Tokyo で読む） | `TextArchive`、`contextcap-mcp.py` の時刻 | 実データ 823,988 行 | 成立 |
 
 F1・F2・F4 は `InvariantCaptureFileTest` と `InvariantLogsTest` で再現できる。
-America/New_York の 2026-11-01 01:30 EDT と 01:30 EST は同じパスになる。
-後の撮影が先の撮影のファイルを上書きし、名前からは EST 側の時刻しか戻らない。
+America/New_York の 2026-11-01 01:30 EDT と 01:30 EST は同じ名前になり、名前からは EST 側の時刻しか戻らない。
+PR #48 の前は、後の撮影が先の撮影のファイルを上書きしていた。
+いまは保存先を `CaptureFile.saveURL` / `saveFile` で決め、同じ基底名の画像（`.gN` を含む）があれば空いている名前まで 1 ms ずつ進める。
+この部分は `saveURLSkipsTakenNames`・`dstFallBackKeepsEveryCapture`（Swift）と `F1 同じ名前の画像があれば保存先は別の空いている名前`・`F1 夏時間の終わりでも撮った枚数だけ画像が残る`（Kotlin）で確かめている。
+名前の順と時刻の順のずれ（F2・F4）と、名前から片方の時刻しか戻らない点は、名前の形式を変えないと直らないので残した。
 文字列順では 01:30 EDT の撮影が 01:25 EST の撮影より後になる。
 StatsStore は文字列順で最古を選ぶので、01:50 EDT と 01:20 EST の 2 枚があると後の撮影を最古と出す。
 本人の端末は Asia/Tokyo で夏時間が無い。配布版を夏時間のある地域で使う人と、旅行で TZ が変わったときに当たる。
 TZ が変わった場合は試していない（未確認）。
 
-F3 は、両方とも `2026-1-5/120000_000.jpg` を受け付ける（`2026-01-05` と読む）。
-末尾に余分な文字がある `120000_000x.jpg` は、Kotlin だけが受け付け（`SimpleDateFormat.parse` は読めた所で止まる）、Swift は nil を返す。
-2 つの実装が食い違うのはこの点で、`captureDateRejectsTrailingCharacters` と `InvariantCaptureFileTest` に入れた。
-アプリは `dayDirName` と `timeStem` で桁をそろえた名前しか作らないので、撮影の経路では起きない。
+F3 は、PR #48 の前は両方とも `2026-1-5/120000_000.jpg` を受け付けた（`2026-01-05` と読む）。
+末尾に余分な文字がある `120000_000x.jpg` は Kotlin だけが受け付け（`SimpleDateFormat.parse` は読めた所で止まる）、全角の数字は Swift だけが受け付けた。
+いまは両方とも、日付ディレクトリ名を `YYYY-MM-DD`、基底名を `HHmmss_SSS`（ASCII の数字だけ）の形で照合してからパースする。
+試験は `captureDateRejectsNonCanonicalNames`（Swift）と `F3 規約外の名前は null`（Kotlin）で、同じ表を見る。
+直した後の実装に、Mac の撮影ルート 30,899 枚、`ocr.sqlite` の `frames.path` 825,500 件（`.g1` 24,274 件を含む）、Android の回収分 44,393 枚、回収時の端末の一覧 44,852 件を通し、両方とも nil / null は 0 件だった（2026-12-05）。
+アプリは `dayDirName` と `timeStem` で桁をそろえた名前しか作らないので、撮影の経路では起きていなかった。
 
 ## D ocr.sqlite（schema 2）
 
@@ -262,10 +269,11 @@ ID は 47 件。結果ごとの内訳は次のとおり。
 | 結果 | 件数 | ID |
 |---|---|---|
 | 成立 | 35 | F5、F6、D1〜D10、R1〜R6、O1、O2、S1〜S6、B1、B2、L3、L6、Y1〜Y4、M1、M2 |
-| 反例 | 9 | F1、F2、F3、F4、O3、B3、L1、L4、L5 |
+| 反例 | 8 | F1、F2、F4、O3、B3、L1、L4、L5 |
 | 未確認 | 3 | S7、B4、Y5 |
+| 直した | 1 | F3（PR #48） |
 
-反例のうち F3 と B3 は、撮影の経路では作られない入力でだけ起きる。
-F1・F2・F4 は夏時間のある TZ でだけ起き、本人の端末（Asia/Tokyo）では起きない。
+反例のうち B3 は、撮影の経路では作られない入力でだけ起きる。
+F1・F2・F4 は夏時間のある TZ でだけ起き、本人の端末（Asia/Tokyo）では起きない。F1 のうち上書きは PR #48 で直した。
 成立に数えたもののうち D4（NUL）、O1（対のないサロゲート）、O2（形式外の stem）は、契約の外の入力でだけ破れる。
 D6 は成立だが、2 文字以下の語とは大文字小文字の扱いが違う（[#39](https://github.com/konaito/contextcap/issues/39)）。

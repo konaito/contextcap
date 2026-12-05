@@ -119,6 +119,8 @@ Android 17 の実機（Pixel 10 Pro Fold、2026-11-19）では、以前 UI で�
 <root>/YYYY-MM-DD/HHmmss_SSS[.gN].jpg
 ```
 
+- 保存先は `CaptureFile.saveURL` / `saveFile` で決める。同じ基底名の画像（`.gN` を含む）があれば 1 ms ずつ進めて上書きしない。
+  名前は現地時刻なので、夏時間の終わりの 1 時間は同じ名前が 2 回出る（#35）。規約外の名前は両実装とも nil / null（#36）
 - **撮影時刻はファイル属性ではなくパスから解釈する**（`CaptureFile.captureDate` / `captureDateOf`）。
   再圧縮でファイルが作り直されても期間集計・古い順判定が壊れないための設計。ここを属性ベースに戻さない
 - **段階再圧縮は 2026-08-18 に両プラットフォームで廃止した**（`Compactor.swift` /
