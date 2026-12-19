@@ -195,6 +195,125 @@ claude mcp add contextcap -- /path/to/contextcap/scripts/contextcap-mcp.py
 [`docs/results/2026-10-23-search-eval.md`](./docs/results/2026-10-23-search-eval.md)。
 Android の文字は対象外で、端末の `RemoteServer` から読む。
 
+## 文字の DB を Google Drive にバックアップする（macOS）
+
+`scripts/contextcap-backup.py` は、`ocr.sqlite` の写しを 1 日 1 回 Google Drive に送る。
+手元の DB はそのまま残す。画像、`keys.jsonl`、`gaps.jsonl`、Android の記録は送らない。アプリには入っていない。
+
+1 回の流れは次のとおり。
+
+1. `sqlite3 -readonly` で開き、`VACUUM INTO` で一時ディレクトリに写す。元の DB には書かない
+2. 写しに `PRAGMA integrity_check` をかけ、`ok` でなければ止める
+3. zstd（レベル 3）で圧縮し、gog で Drive のフォルダに送る
+4. Drive 側の md5 と大きさを手元と比べ、合ったときだけ次へ進む
+5. 古い世代をゴミ箱に移す。日ごとに最新の 1 つを、新しい日から 7 日分残す
+
+`cp` でそのまま写さないのは、アプリが 5 秒おきに書いているため。
+sqlite3 の `.backup` は 100 頁ごとに読み直し、途中で書き込みがあると最初からやり直す。
+`VACUUM INTO` は 1 つの読み取りトランザクションで写すので、写しは 1 時点の状態になる。
+
+`ocr.sqlite-wal` と `-shm` が無いと、readonly では開けず、その回は直らないエラーで失敗する。このときファイルは作らない。
+macOS の SQLite は書き手が閉じた後もこの 2 つを残すので、ふだんは起きない（2026-12-19 に合成の DB で確かめた）。
+
+消すのは、このスクリプトが送ったときに状態ファイルの台帳に書いた fileId のファイルだけ。
+Drive 側の場所、名前、md5 のどれかが台帳と違えば消さない。台帳を失っても古い世代が残るだけで済む。
+ゴミ箱に移したファイルは Drive が 30 日後に消す。それまでは容量に数えられる。
+
+送る前に毎回次の 3 つを見て、当てはまれば送らずに止める。
+
+- gog が返したアカウントが設定と違う
+- Drive の空きが、圧縮後の大きさの 7 世代分に足りない
+- 送り先のフォルダに owner 以外の権限がある（共有されている）
+
+### 入れ方
+
+前提は gog（Drive の権限まで取ったアカウント）、zstd、uv。
+
+```bash
+gog -a you@example.com drive mkdir ContextCap-backup --json     # 返ったフォルダ ID を控える
+mkdir -p ~/.config/contextcap
+cp scripts/contextcap-backup.env.example ~/.config/contextcap/backup.env
+chmod 600 ~/.config/contextcap/backup.env                       # GOG_ACCOUNT と DRIVE_FOLDER_ID を書く
+./scripts/contextcap-backup.py install                          # 毎日 10:30。--hour と --minute で変えられる
+launchctl kickstart -k gui/$(id -u)/app.imichat.contextcap.backup   # 今すぐ 1 回
+./scripts/contextcap-backup.py status
+```
+
+`install` は次の 3 つを行う。
+
+- 本体を `~/.local/share/contextcap-backup/` に写す。別の LaunchAgent（asc-analytics）で、launchd から `~/Documents` の下を TCC で読めなかったため。このリポジトリでは試していない
+- `~/Library/LaunchAgents/app.imichat.contextcap.backup.plist` を書き、`launchctl bootstrap` で読み込ませる
+- 自分で無効にした状態と、失敗の日数を消す
+
+リポジトリの本体を直したら、`install` をもう一度走らせて写し直す。
+
+plist は `StartCalendarInterval` で回す。寝ていた間に過ぎた分は、起きたときに 1 回走る。
+電源を切っていた間の分は走らない。実行中は `caffeinate -i` でアイドルスリープを止める。
+gog は Keychain から鍵を読むので、端末で通っても launchd で通るとは限らない。入れたら `kickstart` で 1 回確かめる。
+
+| 置き場 | 中身 |
+|---|---|
+| `~/.config/contextcap/backup.env` | 設定。リポジトリには例（`scripts/contextcap-backup.env.example`）だけを置く |
+| `~/.local/state/contextcap-backup/state.json` | 台帳、失敗の回数、最後のエラー、前回の計測値 |
+| `~/.local/state/contextcap-backup/tmp/` | 1 回分の一時ファイル。終わったら消す。前の回が残した分は次の回が消す |
+| `~/Library/Logs/contextcap-backup/` | ログ。1MB で回し、3 つまで残す |
+
+Drive の世代の名前は `ocr-YYYYMMDD-HHMMSS.sqlite.zst`（現地時刻）。
+
+### 止め方
+
+```bash
+launchctl bootout gui/$(id -u)/app.imichat.contextcap.backup    # 次のログインまで止める
+./scripts/contextcap-backup.py uninstall                        # plist も消す。Drive の世代、設定、台帳は残す
+```
+
+### 戻し方
+
+```bash
+./scripts/contextcap-backup.py verify                           # 最新の世代を読み戻して確かめ、一時ファイルは消す
+./scripts/contextcap-backup.py restore --out ~/ocr-restored.sqlite   # 最新の世代を展開して置く。--id で世代を選べる
+```
+
+`verify` と `restore` は、md5 が台帳と合うか、`PRAGMA integrity_check` が `ok` か、`frames` の件数が台帳と合うかを JSON で出す。
+`restore` は元の DB の場所には書かない。入れ替えるときは ContextCap を終了し、
+`~/ContextCap-analysis/` の `ocr.sqlite` と `-wal`、`-shm` を退けてから、展開したファイルを `ocr.sqlite` として置く。
+台帳の無い Mac では、Drive のフォルダで名前が一番新しい世代を使う。
+
+### 失敗したとき
+
+| 種類 | 例 | 扱い |
+|---|---|---|
+| 一時的 | gog の終了コード 7、8。接続の失敗、名前解決の失敗、5xx | 30 秒、2 分、8 分の間を空けて 3 回まで再試行する |
+| 直らない | 認証切れ（4）、404（5）、権限（6）、設定の誤り、Drive の空き不足、フォルダの共有 | 再試行せずにその回を止め、Discord に知らせる（1 日 1 回まで） |
+
+gog の終了コードは `gog schema` の表と、2026-12-19 に存在しない ID などで叩いて確かめた値。
+名前解決の失敗を一時的とみなすのは、スリープから起きた直後、ネットワークが戻る前に起動されることがあるため。
+表にない終了コード 1 は直らない側に数える。
+
+失敗が 3 日続くと、Discord に知らせ、`launchctl disable` と `bootout` で自分を止める。
+日で数えるので、同じ日に何度失敗しても 1 日になる。直したら `install` で入れ直すと、無効の状態と失敗の日数が消える。
+Discord への送信は `~/.agents/skills/discord-webhook/scripts/send_discord.py` を使う。無い Mac ではログに残すだけになる。
+
+設定ファイルが読めないときも、直らないエラーとして数える。
+uv や Python が起動しない、plist の引数が読めないといった、スクリプトが動き出す前の失敗は数えられない。
+そうした失敗は `~/Library/Logs/contextcap-backup/<ラベル>.launchd.log` に残るだけになる。
+
+試験は `uv run --with pytest pytest tests/backup -q`。世代の選び方、台帳にないファイルを消さないこと、終了コードの分け方、再試行、失敗の日数と自己無効化を見る。
+
+### 実測（2026-12-19、launchd から 1 回）
+
+| 項目 | 値 |
+|---|---|
+| 写し（`VACUUM INTO`） | 45.6 秒、2,775,130,112 バイト |
+| 写しの `integrity_check` | 88.7 秒 |
+| zstd -3 と `zstd -t` | 11.8 秒、994,463,305 バイト（元の 36%） |
+| 送信 | 694.7 秒（約 1.4MB/秒） |
+| 1 回の合計 | 847.4 秒 |
+| `verify`（読み戻し、展開、`integrity_check`） | 183.6 秒 |
+
+plist の `LowPriorityIO` と `Nice` 10 の下で測った値。同じ日に端末から手で測ったときは、写しが 25 秒、`integrity_check` が 56 秒、zstd -3 が 2 秒だった（各 1 回）。
+zstd -9 は 19 秒で 920,954,536 バイトだった（1 回）。送信が 1 回の時間のほとんどを占める。
+
 ## スクリーンタイムと就寝・起床（解析スクリプト）
 
 `scripts/screentime.py` は、スマホと PC の記録を合わせて、日ごとの使用時間と就寝・起床の時刻を推定する。
