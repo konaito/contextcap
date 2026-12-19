@@ -519,9 +519,11 @@ def handle_failure(
     err: BackupError,
     now: dt.datetime,
     save: Callable[[], None],
-    notify: Callable[[Config, str, str, str], None] = notify_discord,
-    disable: Callable[[Config], None] = disable_launch_agent,
+    notify: Callable[[Config, str, str, str], None] | None = None,
+    disable: Callable[[Config], None] | None = None,
 ) -> None:
+    notify = notify or notify_discord
+    disable = disable or disable_launch_agent
     today = now.date().isoformat()
     state["failures_total"] += 1
     state["last_error"] = str(err)[:1000]
@@ -600,7 +602,7 @@ def raise_on_sigterm() -> None:
     signal.signal(signal.SIGTERM, handler)
 
 
-def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
+def cmd_run(cfg: Config, args: argparse.Namespace, config_error: BackupError | None = None) -> int:
     with state_lock(cfg) as locked:
         if not locked:
             log.info("別の実行が動いているので何もしない")
@@ -614,6 +616,8 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
         save = lambda: save_state(cfg.state_file, state)  # noqa: E731
         log.info("開始: %s → Drive フォルダ（%s）", cfg.source_db, cfg.label)
         try:
+            if config_error is not None:
+                raise config_error
             metrics = backup_once(cfg, Drive(cfg), state, now, save)
         except BackupError as e:
             handle_failure(cfg, state, e, now, save)
@@ -744,7 +748,9 @@ def cmd_install(cfg: Config, args: argparse.Namespace) -> int:
         raise BackupError("uv が見つからない")
     INSTALL_DIR.mkdir(parents=True, exist_ok=True)
     script = INSTALL_DIR / "contextcap-backup.py"
-    shutil.copy2(Path(__file__).resolve(), script)
+    source = Path(__file__).resolve()
+    if source != script.resolve():
+        shutil.copy2(source, script)
     script.chmod(0o755)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     LAUNCH_AGENTS.mkdir(parents=True, exist_ok=True)
@@ -805,8 +811,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cfg = load_config(config_path)
     except BackupError as e:
-        print(f"設定が読めない: {e}", file=sys.stderr)
-        return 2
+        if args.command != "run":
+            print(f"設定が読めない: {e}", file=sys.stderr)
+            return 2
+        cfg = Config(path=config_path)
+        setup_logging(cfg)
+        return cmd_run(cfg, args, config_error=e)
     setup_logging(cfg)
     commands = {
         "run": cmd_run,

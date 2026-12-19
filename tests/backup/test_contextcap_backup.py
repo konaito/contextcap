@@ -12,6 +12,14 @@ sys.modules["contextcap_backup"] = cb
 spec.loader.exec_module(cb)
 
 FOLDER = "folder-1"
+
+
+@pytest.fixture(autouse=True)
+def no_real_side_effects(monkeypatch):
+    sent: list[tuple] = []
+    monkeypatch.setattr(cb, "notify_discord", lambda *a: sent.append(a))
+    monkeypatch.setattr(cb, "disable_launch_agent", lambda *a: sent.append(("disable", *a)))
+    return sent
 JST = dt.timezone(dt.timedelta(hours=9))
 
 
@@ -240,3 +248,29 @@ def test_missing_drive_settings_is_a_permanent_error(tmp_path):
     with pytest.raises(cb.BackupError) as e:
         cfg.require_drive()
     assert e.value.transient is False
+
+
+def test_an_unreadable_config_is_counted_as_a_failure_of_the_run(tmp_path, monkeypatch, no_real_side_effects):
+    monkeypatch.setattr(cb, "LOG_DIR", tmp_path / "logs")
+    bad = tmp_path / "backup.env"
+    bad.write_text("this line has no equals sign\n")
+    state_dir = tmp_path / "state"
+    monkeypatch.setattr(cb.Config, "__init__", _config_init_with_state_dir(state_dir))
+
+    assert cb.main(["--config", str(bad), "run"]) == 1
+
+    state = cb.load_state(state_dir / "state.json")
+    assert state["failures_total"] == 1
+    assert "KEY=VALUE" in state["last_error"]
+    assert state["last_error_transient"] is False
+    assert [a[1] for a in no_real_side_effects] == ["ContextCap のバックアップが失敗した（直らないエラー）"]
+
+
+def _config_init_with_state_dir(state_dir):
+    original = cb.Config.__init__
+
+    def init(self, *a, **kw):
+        original(self, *a, **kw)
+        self.state_dir = state_dir
+
+    return init

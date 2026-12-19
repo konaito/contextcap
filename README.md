@@ -212,6 +212,9 @@ Android の文字は対象外で、端末の `RemoteServer` から読む。
 sqlite3 の `.backup` は 100 頁ごとに読み直し、途中で書き込みがあると最初からやり直す。
 `VACUUM INTO` は 1 つの読み取りトランザクションで写すので、写しは 1 時点の状態になる。
 
+`ocr.sqlite-wal` と `-shm` が無いと、readonly では開けず、その回は直らないエラーで失敗する。このときファイルは作らない。
+macOS の SQLite は書き手が閉じた後もこの 2 つを残すので、ふだんは起きない（2026-12-19 に合成の DB で確かめた）。
+
 消すのは、このスクリプトが送ったときに状態ファイルの台帳に書いた fileId のファイルだけ。
 Drive 側の場所、名前、md5 のどれかが台帳と違えば消さない。台帳を失っても古い世代が残るだけで済む。
 ゴミ箱に移したファイルは Drive が 30 日後に消す。それまでは容量に数えられる。
@@ -238,7 +241,7 @@ launchctl kickstart -k gui/$(id -u)/app.imichat.contextcap.backup   # 今すぐ 
 
 `install` は次の 3 つを行う。
 
-- 本体を `~/.local/share/contextcap-backup/` に写す。launchd からは TCC のため `~/Documents` の下を読めない
+- 本体を `~/.local/share/contextcap-backup/` に写す。別の LaunchAgent（asc-analytics）で、launchd から `~/Documents` の下を TCC で読めなかったため。このリポジトリでは試していない
 - `~/Library/LaunchAgents/app.imichat.contextcap.backup.plist` を書き、`launchctl bootstrap` で読み込ませる
 - 自分で無効にした状態と、失敗の日数を消す
 
@@ -290,6 +293,10 @@ gog の終了コードは `gog schema` の表と、2026-12-19 に存在しない
 失敗が 3 日続くと、Discord に知らせ、`launchctl disable` と `bootout` で自分を止める。
 日で数えるので、同じ日に何度失敗しても 1 日になる。直したら `install` で入れ直すと、無効の状態と失敗の日数が消える。
 Discord への送信は `~/.agents/skills/discord-webhook/scripts/send_discord.py` を使う。無い Mac ではログに残すだけになる。
+
+設定ファイルが読めないときも、直らないエラーとして数える。
+uv や Python が起動しない、plist の引数が読めないといった、スクリプトが動き出す前の失敗は数えられない。
+そうした失敗は `~/Library/Logs/contextcap-backup/<ラベル>.launchd.log` に残るだけになる。
 
 試験は `uv run --with pytest pytest tests/backup -q`。世代の選び方、台帳にないファイルを消さないこと、終了コードの分け方、再試行、失敗の日数と自己無効化を見る。
 
