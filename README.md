@@ -293,6 +293,20 @@ Discord への送信は `~/.agents/skills/discord-webhook/scripts/send_discord.p
 
 試験は `uv run --with pytest pytest tests/backup -q`。世代の選び方、台帳にないファイルを消さないこと、終了コードの分け方、再試行、失敗の日数と自己無効化を見る。
 
+### 実測（2026-12-19、launchd から 1 回）
+
+| 項目 | 値 |
+|---|---|
+| 写し（`VACUUM INTO`） | 45.6 秒、2,775,130,112 バイト |
+| 写しの `integrity_check` | 88.7 秒 |
+| zstd -3 と `zstd -t` | 11.8 秒、994,463,305 バイト（元の 36%） |
+| 送信 | 694.7 秒（約 1.4MB/秒） |
+| 1 回の合計 | 847.4 秒 |
+| `verify`（読み戻し、展開、`integrity_check`） | 183.6 秒 |
+
+plist の `LowPriorityIO` と `Nice` 10 の下で測った値。同じ日に端末から手で測ったときは、写しが 25 秒、`integrity_check` が 56 秒、zstd -3 が 2 秒だった（各 1 回）。
+zstd -9 は 19 秒で 920,954,536 バイトだった（1 回）。送信が 1 回の時間のほとんどを占める。
+
 ## スクリーンタイムと就寝・起床（解析スクリプト）
 
 `scripts/screentime.py` は、スマホと PC の記録を合わせて、日ごとの使用時間と就寝・起床の時刻を推定する。
